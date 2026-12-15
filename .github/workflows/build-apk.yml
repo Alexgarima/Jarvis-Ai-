@@ -73,6 +73,7 @@ jobs:
             echo "Error: APK not found in debug output"
             exit 1
           fi
+
           AAB_PATH=$(find android/app/build/outputs/bundle/debug -name "*.aab" | head -n 1)
           if [ -z "$AAB_PATH" ] || [ ! -f "$AAB_PATH" ]; then
             echo "Searching for AAB in android/app/build/outputs..."
@@ -80,6 +81,7 @@ jobs:
             echo "Error: AAB not found in debug output"
             exit 1
           fi
+
           echo "Verified APK at $APK_PATH"
           echo "Verified AAB at $AAB_PATH"
           echo "apk_path=$APK_PATH" >> $GITHUB_OUTPUT
@@ -115,19 +117,26 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh --version
+
           TAG_NAME="debug-apk-build-${{ github.run_number }}-${{ github.run_attempt }}"
+
+          cat > /tmp/release-notes.md <<EOF
+          ### 🚀 Automatically Generated Debug APK & AAB
+
+          - **Workflow Run**: #${{ github.run_number }} (Attempt ${{ github.run_attempt }})
+          - **Commit SHA**: \`${{ github.sha }}\`
+          - **Application**: JARVIS AI Assistant
+          - **Assets**: \`JARVIS.apk\` (direct phone install) and \`JARVIS-debug.aab\` (Android App Bundle)
+          - **Note**: Compiled automatically by GitHub Actions and signed with a temporary debug keystore for personal testing.
+          EOF
+
           gh release create "$TAG_NAME" \
             "${{ steps.prep-asset.outputs.apk_asset_path }}" \
             "${{ steps.prep-asset.outputs.aab_asset_path }}" \
             --title "Debug APK & AAB Build #${{ github.run_number }}" \
             --target "${{ github.sha }}" \
             --latest \
-            --notes "### 🚀 Automatically Generated Debug APK & AAB
-- "**Workflow Run**: #${{ github.run_number }} (Attempt ${{ github.run_attempt }})"
-- **Commit SHA**: \`${{ github.sha }}\`
-- **Application**: JARVIS AI Assistant
-- **Assets**: \`JARVIS.apk\` (direct phone install) and \`JARVIS-debug.aab\` (Android App Bundle)
-- **Note**: Compiled automatically by GitHub Actions and signed with a temporary debug keystore for personal testing."
+            --notes-file /tmp/release-notes.md
 
       - name: Report APK & AAB download result
         if: always()
@@ -144,3 +153,4 @@ jobs:
           else
             echo "### ℹ️ APK & AAB built successfully! Download artifacts 'JARVIS-apk' and 'JARVIS-aab' from this workflow run." >> $GITHUB_STEP_SUMMARY
           fi
+          
