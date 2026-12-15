@@ -1,0 +1,334 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+
+  :root.light,
+  [data-theme="light"] {
+    color-scheme: light;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: #0d0d0d;
+    color: #ececec;
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: hidden;
+  }
+
+  :root.light body,
+  :root.light #root,
+  [data-theme="light"] body,
+  [data-theme="light"] #root {
+    background-color: #ffffff;
+    color: #171717;
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+}
+
+/* Matte Charcoal & Quiet Light Surface System (optimized for 4 GB RAM Android & modern chat UX) */
+.liquid-glass {
+  background: #171717;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+}
+
+.liquid-glass-elevated {
+  background: #181818;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.56);
+}
+
+.liquid-glass-subtle {
+  background: #141414;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.liquid-glass-card,
+.liquid-chat-card {
+  background: #171717;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.24);
+}
+
+.liquid-glass-input,
+.liquid-input {
+  background: #212121;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.26);
+}
+
+.liquid-glass-interactive {
+  background: #1b1b1b;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  transition: transform 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.liquid-glass-interactive:hover {
+  border-color: rgba(255, 255, 255, 0.18);
+  background: #242424;
+}
+
+.liquid-glass-glow {
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36);
+}
+
+.liquid-circle-btn {
+  background: #212121;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  transition: transform 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.liquid-circle-btn:hover {
+  border-color: rgba(255, 255, 255, 0.22);
+  background: #2a2a2a;
+}
+
+.liquid-send-btn {
+  background: #10a37f;
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  transition: transform 0.15s ease, background-color 0.15s ease, opacity 0.15s ease;
+}
+
+.liquid-send-btn:hover {
+  background: #0e906f;
+}
+
+.liquid-modal-shell {
+  background: #161616;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72);
+}
+
+.liquid-pill {
+  background: #212121;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.liquid-chat-ai-bubble {
+  background: transparent;
+  border: none;
+}
+
+.liquid-chat-user-bubble {
+  background: #2f2f2f;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+/* Light Theme Surface Overrides */
+:root.light .liquid-glass,
+[data-theme="light"] .liquid-glass {
+  background: #f9fafb;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+}
+
+:root.light .liquid-glass-elevated,
+[data-theme="light"] .liquid-glass-elevated,
+:root.light .liquid-modal-shell,
+[data-theme="light"] .liquid-modal-shell {
+  background: #ffffff;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.12);
+}
+
+:root.light .liquid-glass-subtle,
+[data-theme="light"] .liquid-glass-subtle {
+  background: #f4f4f5;
+  border: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+:root.light .liquid-glass-card,
+[data-theme="light"] .liquid-glass-card,
+:root.light .liquid-chat-card,
+[data-theme="light"] .liquid-chat-card {
+  background: #f8f9fa;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+}
+
+:root.light .liquid-glass-input,
+[data-theme="light"] .liquid-glass-input,
+:root.light .liquid-input,
+[data-theme="light"] .liquid-input {
+  background: #f4f4f5;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.05);
+}
+
+:root.light .liquid-glass-interactive,
+[data-theme="light"] .liquid-glass-interactive,
+:root.light .liquid-circle-btn,
+[data-theme="light"] .liquid-circle-btn,
+:root.light .liquid-pill,
+[data-theme="light"] .liquid-pill {
+  background: #ffffff;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
+}
+
+:root.light .liquid-glass-interactive:hover,
+[data-theme="light"] .liquid-glass-interactive:hover,
+:root.light .liquid-circle-btn:hover,
+[data-theme="light"] .liquid-circle-btn:hover {
+  background: #f4f4f5;
+  border-color: rgba(0, 0, 0, 0.18);
+}
+
+:root.light .liquid-chat-ai-bubble,
+[data-theme="light"] .liquid-chat-ai-bubble {
+  background: transparent;
+  border: none;
+}
+
+:root.light .liquid-chat-user-bubble,
+[data-theme="light"] .liquid-chat-user-bubble {
+  background: #f4f4f5;
+  border: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+/* Lightweight Compositor-Only Animations */
+@keyframes jarvisFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes jarvisSlideInRight {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes jarvisOrbBreathe {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.92;
+  }
+  50% {
+    transform: scale(1.045);
+    opacity: 1;
+  }
+}
+
+@keyframes jarvisLiquidRecord {
+  0%,
+  100% {
+    transform: scale(1.02);
+    opacity: 0.85;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+}
+
+@keyframes jarvisThinkingDot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+
+.animate-fade-in,
+.animate-fade,
+.animate-in {
+  animation: jarvisFadeIn 0.18s ease-out both;
+}
+
+.animate-slide-in-right {
+  animation: jarvisSlideInRight 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-liquid-float {
+  animation: jarvisOrbBreathe 3.8s ease-in-out infinite;
+}
+
+.animate-liquid-record {
+  animation: jarvisLiquidRecord 1.3s ease-in-out infinite;
+}
+
+.animate-spin-slow {
+  animation: spin 10s linear infinite;
+}
+
+.animate-thinking-dot-1 {
+  animation: jarvisThinkingDot 1.2s ease-in-out infinite 0s;
+}
+.animate-thinking-dot-2 {
+  animation: jarvisThinkingDot 1.2s ease-in-out infinite 0.2s;
+}
+.animate-thinking-dot-3 {
+  animation: jarvisThinkingDot 1.2s ease-in-out infinite 0.4s;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Reduced Motion Respect */
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-in,
+  .animate-fade,
+  .animate-in,
+  .animate-slide-in-right,
+  .animate-liquid-float,
+  .animate-liquid-record,
+  .animate-spin-slow,
+  .animate-thinking-dot-1,
+  .animate-thinking-dot-2,
+  .animate-thinking-dot-3 {
+    animation: none !important;
+  }
+}
+
+/* Subtle Custom Scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(161, 161, 170, 0.28);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(161, 161, 170, 0.45);
+}

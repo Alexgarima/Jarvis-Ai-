@@ -1,0 +1,67 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User profile with authentication and personalization details",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 256 },
+        "phoneNumber": { "type": "string", "maxLength": 64 },
+        "displayName": { "type": "string", "maxLength": 128 },
+        "photoURL": { "type": "string", "maxLength": 1024 },
+        "authProvider": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "maxLength": 128 },
+        "lastLoginAt": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["uid", "email"]
+    },
+    "UserHistory": {
+      "title": "UserHistory",
+      "description": "Voice command and action history record for JARVIS assistant",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "prompt": { "type": "string", "maxLength": 1000 },
+        "spokenResponse": { "type": "string", "maxLength": 2000 },
+        "actionType": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "userId", "prompt", "spokenResponse", "createdAt"]
+    },
+    "ChatMessageDoc": {
+      "title": "ChatMessageDoc",
+      "description": "Persistent account-based chat message record for JARVIS conversation backup and synchronization",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "sessionId": { "type": "string", "maxLength": 128 },
+        "sessionTitle": { "type": "string", "maxLength": 256 },
+        "sender": { "type": "string", "enum": ["user", "jarvis"], "maxLength": 16 },
+        "text": { "type": "string", "maxLength": 10000 },
+        "displayText": { "type": "string", "maxLength": 10000 },
+        "timestamp": { "type": "number" },
+        "status": { "type": "string", "maxLength": 32 },
+        "structuredActionJson": { "type": "string", "maxLength": 10000 },
+        "sourceLinksJson": { "type": "string", "maxLength": 10000 }
+      },
+      "required": ["id", "userId", "sessionId", "sender", "text", "timestamp"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "Stores user profile data accessible only by the user"
+    },
+    "/users/{userId}/history/{historyId}": {
+      "schema": "UserHistory",
+      "description": "Stores user voice interaction history accessible only by the owner"
+    },
+    "/users/{userId}/chats/{messageId}": {
+      "schema": "ChatMessageDoc",
+      "description": "Stores persistent user chat messages scoped strictly to the authenticated user"
+    }
+  }
+}

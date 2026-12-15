@@ -1,0 +1,6 @@
+{
+  "name": "JARVIS",
+  "description": "JARVIS voice-controlled personal AI assistant with Hindi/Hinglish voice, smart memory, reminders, offline music, and Android app integration.",
+  "requestFramePermissions": ["microphone", "camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
