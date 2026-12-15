@@ -123,7 +123,7 @@ jobs:
             --target "${{ github.sha }}" \
             --latest \
             --notes "### 🚀 Automatically Generated Debug APK & AAB
-- **Workflow Run**: #${{ github.run_number }} (Attempt ${{ github.run_attempt }})
+- "**Workflow Run**: #${{ github.run_number }} (Attempt ${{ github.run_attempt }})"
 - **Commit SHA**: \`${{ github.sha }}\`
 - **Application**: JARVIS AI Assistant
 - **Assets**: \`JARVIS.apk\` (direct phone install) and \`JARVIS-debug.aab\` (Android App Bundle)
