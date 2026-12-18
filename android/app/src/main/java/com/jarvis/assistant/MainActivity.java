@@ -42,10 +42,14 @@ import android.text.TextUtils;
 import android.util.Base64;
 import android.util.Size;
 import android.view.KeyEvent;
+import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import androidx.core.app.ActivityCompat;
 import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
@@ -2293,6 +2297,79 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
+        public void startDirectInAppGoogleOAuth(final String authUrl, final String callbackPrefix) {
+            if (authUrl == null || authUrl.trim().isEmpty() || !authUrl.trim().toLowerCase(Locale.ROOT).startsWith("https://")) {
+                dispatchOAuthRedirectToWebView(null, "Invalid or non-HTTPS Google OAuth URL");
+                return;
+            }
+            final String cleanPrefix = (callbackPrefix != null && !callbackPrefix.trim().isEmpty())
+                ? callbackPrefix.trim()
+                : "https://gen-lang-client-0805681277.firebaseapp.com/__/auth/handler";
+            runOnUiThread(() -> {
+                try {
+                    if (activeOAuthDialog != null && activeOAuthDialog.isShowing()) {
+                        activeOAuthDialog.dismiss();
+                        activeOAuthDialog = null;
+                    }
+                    final android.app.Dialog dialog = new android.app.Dialog(MainActivity.this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+                    final WebView oauthWebView = new WebView(MainActivity.this);
+                    WebSettings ws = oauthWebView.getSettings();
+                    ws.setJavaScriptEnabled(true);
+                    ws.setDomStorageEnabled(true);
+                    ws.setSupportMultipleWindows(false);
+                    ws.setJavaScriptCanOpenWindowsAutomatically(true);
+                    String ua = ws.getUserAgentString();
+                    if (ua != null && ua.contains("; wv")) {
+                        ws.setUserAgentString(ua.replace("; wv", ""));
+                    }
+                    CookieManager.getInstance().setAcceptCookie(true);
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                        CookieManager.getInstance().setAcceptThirdPartyCookies(oauthWebView, true);
+                    }
+                    oauthWebView.setWebViewClient(new WebViewClient() {
+                        private boolean handled = false;
+                        private boolean handleCandidate(String url) {
+                            if (handled || url == null) return false;
+                            if (url.startsWith(cleanPrefix) || url.startsWith("jarvis://oauth2redirect") || url.startsWith("com.jarvis.assistant://oauth2redirect")) {
+                                handled = true;
+                                pendingOAuthRedirectUrl = url;
+                                dispatchOAuthRedirectToWebView(url, null);
+                                return true;
+                            }
+                            return false;
+                        }
+                        @Override
+                        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP && request != null && request.getUrl() != null) {
+                                return handleCandidate(request.getUrl().toString());
+                            }
+                            return false;
+                        }
+                        @Override
+                        public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                            return handleCandidate(url);
+                        }
+                        @Override
+                        public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                            handleCandidate(url);
+                        }
+                    });
+                    dialog.setContentView(oauthWebView);
+                    dialog.setOnCancelListener(d -> {
+                        activeOAuthDialog = null;
+                        dispatchOAuthRedirectToWebView(null, "cancelled");
+                    });
+                    activeOAuthDialog = dialog;
+                    dialog.show();
+                    oauthWebView.loadUrl(authUrl.trim());
+                } catch (Exception e) {
+                    activeOAuthDialog = null;
+                    dispatchOAuthRedirectToWebView(null, "Direct Google OAuth screen open nahi ho paaya.");
+                }
+            });
+        }
+
+        @JavascriptInterface
         public String getNativeTtsVoices() {
             JSONArray arr = new JSONArray();
             if (!isNativeTtsReady || nativeTts == null) {
@@ -2336,8 +2413,8 @@ public class MainActivity extends BridgeActivity {
 
         @JavascriptInterface
         public boolean speakNativeTts(String text, String voiceName, String lang, float pitch, float rate) {
-            // Mobile OS TextToSpeech fallback is disabled so JARVIS never switches to robotic device voice.
-            return false;
+            // VoiceManager enforces strict opt-in (allowOfflineDeviceFallback) before calling native TTS.
+            return speakNativeTtsDisabledInternal(text, voiceName, lang, pitch, rate);
         }
 
         private boolean speakNativeTtsDisabledInternal(String text, String voiceName, String lang, float pitch, float rate) {

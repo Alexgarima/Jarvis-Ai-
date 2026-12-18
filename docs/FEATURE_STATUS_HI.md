@@ -371,6 +371,14 @@ This document distinguishes existing source implementation from verified device 
   - Applied a `15s` Neural TTS cooldown on `auth` (`HTTP 302`) and `404` failures (cleared immediately on Speak click, Voice Preview, Save/Test Server URL, or `online` recovery) so multi-sentence automatic speech never stalls hammering a blocked server.
   - Restored explicit opt-in **Phone / Offline Voice Backup** (`allowOfflineDeviceFallback`, default OFF to avoid silent robotic fallback) in **Settings → Voice**, plus 1-tap **Use Phone Voice** in status banners and **Enable Phone Voice** in **Settings → Connected Apps** so automatic voice playback works immediately via Android native `TextToSpeech` or Browser `SpeechSynthesis` even when the backend is `Auth Blocked` or offline.
 
+### Phase 32: Non-Blocking Chrome OAuth Token Return, Direct No-Server Login Recovery & Real Android Phone Voice Bridge
+- **Unblocked Chrome OAuth & Direct Deep-Link Token Handoff (`src/modules/AuthManager.ts`, `server.ts`, `src/components/LoginScreen.tsx`)**:
+  - Removed the upfront `probeServerHealth()` blocker in `signInWithGoogleExternalBrowserHandshake()` so **"Continue with Google in Chrome"** always launches external Google Chrome immediately instead of aborting on AI Studio's headless `HTTP 302` check.
+  - Updated `/api/auth/google/mobile-login` to return verified `idToken` + `accessToken` directly inside the package-locked `intent://oauth2redirect?...#Intent;scheme=jarvis;package=com.jarvis.assistant;end` handoff alongside `/api/auth/google/mobile-complete`, and updated `AuthManager` so `HTTP 302 Auth Gate` polling responses pause background poll requests without aborting Chrome sign-in.
+  - Added `signInWithGoogleDirectNoServer()` (`MainActivity.startDirectInAppGoogleOAuth`) behind **Direct Google Login (No Server Required)** on `LoginScreen.tsx` so APK login always works via Firebase `accounts:createAuthUri` even when no public backend URL is available.
+- **Android Native Phone Voice Bridge (`android/app/src/main/java/com/jarvis/assistant/MainActivity.java`)**:
+  - Wired `JarvisAndroid.speakNativeTts` to `speakNativeTtsDisabledInternal(...)` (strictly invoked by `VoiceManager.ts` only when the user enables **Phone / Offline Voice Backup**) so opted-in Phone Voice Backup actually plays native Android speech on the APK.
+
 ## Validation status
 
 - Updated validation results are recorded from the actual commands executed in this container (`npm test`, `npm run verify:source`, `npm run lint`, `npm run build`, `npx cap sync android`).

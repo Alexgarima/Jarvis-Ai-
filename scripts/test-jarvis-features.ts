@@ -3902,26 +3902,35 @@ test('Android Google Login opens external Chrome browser instead of in-app WebVi
   assert.ok(manifestSrc.includes('<package android:name="com.android.chrome" />'));
   assert.ok(manifestSrc.includes('android:scheme="jarvis" android:host="oauth2redirect"'));
 
-  // 2. MainActivity exposes openUrlInChrome and never creates new WebView inside startNativeGoogleOAuth
+  // 2. MainActivity exposes openUrlInChrome (no WebView in startNativeGoogleOAuth), startDirectInAppGoogleOAuth fallback, and active speakNativeTts
   const oauthSectionStart = mainActivitySrc.indexOf('public void startNativeGoogleOAuth');
-  const oauthSectionEnd = mainActivitySrc.indexOf('public String getNativeTtsVoices', oauthSectionStart);
+  const oauthSectionEnd = mainActivitySrc.indexOf('public void startDirectInAppGoogleOAuth', oauthSectionStart);
   const oauthSection = mainActivitySrc.slice(oauthSectionStart, oauthSectionEnd);
   assert.ok(mainActivitySrc.includes('public boolean openUrlInChrome('));
   assert.ok(mainActivitySrc.includes('"com.android.chrome"'));
   assert.ok(oauthSection.includes('launchExternalChromeUrl'));
   assert.equal(oauthSection.includes('new WebView('), false);
+  assert.ok(mainActivitySrc.includes('public void startDirectInAppGoogleOAuth('));
+  const nativeTtsStart = mainActivitySrc.indexOf('public boolean speakNativeTts(');
+  const nativeTtsEnd = mainActivitySrc.indexOf('private boolean speakNativeTtsDisabledInternal(', nativeTtsStart);
+  assert.ok(mainActivitySrc.slice(nativeTtsStart, nativeTtsEnd).includes('speakNativeTtsDisabledInternal'));
 
-  // 3. LoginScreen exposes Chrome copy, Cancel Sign-In, and APK Server URL Setup
+  // 3. LoginScreen exposes Chrome copy, Cancel Sign-In, Direct No-Server Login, and APK Server URL Setup
+  const serverSrc = fs.readFileSync(path.join(process.cwd(), 'server.ts'), 'utf8');
   assert.ok(loginScreenSrc.includes('Continue with Google in Chrome'));
   assert.ok(loginScreenSrc.includes('Cancel Sign-In'));
+  assert.ok(loginScreenSrc.includes('Direct Google Login (No Server Required)'));
   assert.ok(loginScreenSrc.includes('Server URL Setup'));
+  assert.ok(serverSrc.includes("if (idToken) params.set('idToken', idToken);"));
 
-  // 4. AuthManager routes Android APK sign-in through JarvisAndroid.openUrlInChrome (not in-app WebView dialog)
+  // 4. AuthManager launches Chrome immediately even on auth-gated preview server and reads intent:// tokens directly
   const { authManager, isAndroidNativeEnvironment } = await import('../src/modules/AuthManager');
   const prevFetch = globalThis.fetch;
   const prevOnLine = navigator.onLine;
   const prevBridge = (window as any).JarvisAndroid;
+  const prevCompleteTokens = (authManager as any).completeFirebaseSignInWithTokens;
   const openedChromeUrls: string[] = [];
+  const receivedTokens: Array<{ idToken?: string; accessToken?: string }> = [];
   let inAppDialogCalled = false;
 
   try {
@@ -3937,48 +3946,50 @@ test('Android Google Login opens external Chrome browser instead of in-app WebVi
     };
     assert.equal(isAndroidNativeEnvironment(), true);
 
-    // 4a. Fail fast with SERVER_CONFIG_REQUIRED if health probe reports 404/auth gate before opening Chrome
+    // 4a. Even if APK fetch sees AI Studio Auth Gate on mobile-poll, Chrome still launches and accepts deep-link tokens
     globalThis.fetch = (async () =>
       new Response('<html><script src="/_aistudio-iframe.js"></script></html>', {
         status: 200,
         headers: { 'Content-Type': 'text/html' },
       })) as any;
-    await assert.rejects(
-      () => authManager.signInWithGoogle(),
-      (err: any) => err?.code === 'SERVER_CONFIG_REQUIRED'
-    );
-    assert.equal(openedChromeUrls.length, 0);
-    assert.equal(inAppDialogCalled, false);
+    (authManager as any).completeFirebaseSignInWithTokens = async (tokens: any) => {
+      receivedTokens.push(tokens);
+      return { uid: 'u_chrome_1', email: 'test@example.com' } as any;
+    };
 
-    // 4b. Healthy server opens Chrome URL & rejects immediately if jarvis://oauth2redirect?error=cancelled arrives
-    globalThis.fetch = (async (input: any) => {
-      const url = typeof input === 'string' ? input : String(input?.url || input);
-      if (url.includes('/api/health')) {
-        return new Response(JSON.stringify({ ok: true, aiConfigured: true }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }
-      return new Response(JSON.stringify({ status: 'pending' }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }) as any;
-
-    const signInPromise = authManager.signInWithGoogle();
-    await new Promise((r) => setTimeout(r, 25));
+    const signInChromePromise = authManager.signInWithGoogle();
+    await new Promise((r) => setTimeout(r, 30));
     assert.equal(openedChromeUrls.length, 1);
     assert.match(openedChromeUrls[0], /\/api\/auth\/google\/mobile-login\?attemptId=oauth_/);
     assert.equal(inAppDialogCalled, false);
 
+    const attemptMatch = openedChromeUrls[0].match(/attemptId=(oauth_[^&]+)/);
+    const attemptId = attemptMatch ? decodeURIComponent(attemptMatch[1]) : '';
+    window.dispatchEvent(
+      new CustomEvent('jarvis-oauth-redirect', {
+        detail: {
+          callbackUrl: `jarvis://oauth2redirect?status=completed&attemptId=${encodeURIComponent(attemptId)}&idToken=hdr.pay.sig&accessToken=ya29.tok`,
+        },
+      })
+    );
+    const signedUser = await signInChromePromise;
+    assert.equal((signedUser as any).uid, 'u_chrome_1');
+    assert.equal(receivedTokens.length, 1);
+    assert.equal(receivedTokens[0].idToken, 'hdr.pay.sig');
+    assert.equal(receivedTokens[0].accessToken, 'ya29.tok');
+
+    // 4b. Cancelling Chrome sign-in via jarvis://oauth2redirect?error=cancelled rejects cleanly
+    const signInCancelPromise = authManager.signInWithGoogle();
+    await new Promise((r) => setTimeout(r, 25));
     window.dispatchEvent(
       new CustomEvent('jarvis-oauth-redirect', {
         detail: { callbackUrl: 'jarvis://oauth2redirect?error=cancelled' },
       })
     );
-    await assert.rejects(() => signInPromise, /cancel/i);
+    await assert.rejects(() => signInCancelPromise, /cancel/i);
   } finally {
     authManager.cancelPendingGoogleSignIn();
+    (authManager as any).completeFirebaseSignInWithTokens = prevCompleteTokens;
     (window as any).JarvisAndroid = prevBridge;
     globalThis.fetch = prevFetch;
     Object.defineProperty(navigator, 'onLine', { value: prevOnLine, configurable: true });

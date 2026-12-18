@@ -18,7 +18,6 @@ import {
   classifyApiFailure,
   isAuthGateUrlOrBody,
   nativeHttpRequestViaBridge,
-  probeServerHealth,
   resolveApiUrl,
 } from '../utils/apiOrigin';
 
@@ -309,6 +308,16 @@ class AuthManager {
             localStorage.removeItem(PENDING_BROWSER_OAUTH_ATTEMPT_KEY);
             return;
           }
+          const dlIdToken = parsed.searchParams.get('idToken') || '';
+          const dlAccessToken = parsed.searchParams.get('accessToken') || '';
+          if (dlIdToken || dlAccessToken) {
+            localStorage.removeItem(PENDING_BROWSER_OAUTH_ATTEMPT_KEY);
+            await this.completeFirebaseSignInWithTokens({
+              idToken: dlIdToken || undefined,
+              accessToken: dlAccessToken || undefined,
+            });
+            return;
+          }
           const urlAttemptId = parsed.searchParams.get('attemptId');
           if (urlAttemptId) coldStartAttemptId = urlAttemptId;
         } catch {}
@@ -534,16 +543,8 @@ class AuthManager {
   }
 
   private async signInWithGoogleExternalBrowserHandshake(): Promise<FirebaseUser> {
-    // On Android APK or remote backend mode, verify server reachability before launching Chrome
-    if (isAndroidNativeEnvironment()) {
-      const probe = await probeServerHealth().catch(() => null);
-      if (probe && !probe.ok && (probe.errorType === 'not_found' || probe.errorType === 'auth')) {
-        const cfgErr: any = new Error(probe.reason);
-        cfgErr.code = 'SERVER_CONFIG_REQUIRED';
-        throw cfgErr;
-      }
-    }
-
+    // Always open external Google Chrome directly without blocking on headless probeServerHealth(),
+    // because Chrome can complete AI Studio cookie checks & return tokens via package-locked intent:// deep-link.
     const attemptId = `oauth_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
     const loginUrl = getApiUrl(`/api/auth/google/mobile-login?attemptId=${encodeURIComponent(attemptId)}`);
     const pollUrl = getApiUrl(`/api/auth/google/mobile-poll?attemptId=${encodeURIComponent(attemptId)}`);
@@ -591,6 +592,7 @@ class AuthManager {
       let attempts = 0;
       const maxAttempts = 120; // 3 minutes timeout
       let pollingInFlight = false;
+      let pollStoppedByAuthGate = false;
 
       const cleanup = () => {
         if (this.activeBrowserOAuthCancel === cancelFromOutside) {
@@ -633,7 +635,7 @@ class AuthManager {
       this.activeBrowserOAuthCancel = cancelFromOutside;
 
       const pollOnce = async () => {
-        if (settled || pollingInFlight) return;
+        if (settled || pollingInFlight || pollStoppedByAuthGate) return;
         pollingInFlight = true;
         try {
           const outcome = await this.fetchOAuthPollPayload(pollUrl);
@@ -643,12 +645,9 @@ class AuthManager {
           } else if (outcome.kind === 'error') {
             finishReject(new Error(outcome.error || 'Google OAuth failed in Chrome.'));
           } else if (outcome.kind === 'server_config_error') {
-            const cfgErr: any = new Error(
-              outcome.serverReason ||
-                'Backend server OAuth handshake ke liye reachable nahi hai. Settings / Server URL verify karein.'
-            );
-            cfgErr.code = 'SERVER_CONFIG_REQUIRED';
-            finishReject(cfgErr);
+            // Stop redundant polling when APK fetch hits AI Studio Auth Gate / 404,
+            // while keeping the deep-link listener alive for Chrome's intent:// return!
+            pollStoppedByAuthGate = true;
           }
         } finally {
           pollingInFlight = false;
@@ -693,12 +692,24 @@ class AuthManager {
               finishReject(new Error(errMsg));
               return;
             }
+            const dlAttempt = parsed.searchParams.get('attemptId');
+            const dlIdToken = parsed.searchParams.get('idToken') || '';
+            const dlAccessToken = parsed.searchParams.get('accessToken') || '';
+            if ((dlIdToken || dlAccessToken) && (!dlAttempt || dlAttempt === attemptId)) {
+              finishResolve({
+                idToken: dlIdToken || undefined,
+                accessToken: dlAccessToken || undefined,
+              });
+              return;
+            }
           } catch {}
         }
-        void pollOnce();
-        setTimeout(() => {
-          if (!settled) void pollOnce();
-        }, 450);
+        if (!pollStoppedByAuthGate) {
+          void pollOnce();
+          setTimeout(() => {
+            if (!settled && !pollStoppedByAuthGate) void pollOnce();
+          }, 450);
+        }
       };
 
       const onResumePoll = () => {
@@ -810,6 +821,109 @@ class AuthManager {
     await this.syncUserProfile(userCredential.user);
     this.notifyListeners();
     return userCredential.user;
+  }
+
+  /**
+   * Direct zero-server Firebase Google OAuth fallback (used only when user explicitly taps
+   * "Direct Google Login (No Server Required)" because their backend URL is unreachable/blocked).
+   */
+  public async signInWithGoogleDirectNoServer(): Promise<FirebaseUser> {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      throw new Error('No internet connection available. Please check your network.');
+    }
+    this.cancelPendingGoogleSignIn();
+    const { apiKey, authDomain } = this.validateGoogleOAuthConfiguration();
+    const callbackPrefix = `https://${authDomain}/__/auth/handler`;
+
+    const createRes = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:createAuthUri?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          continueUri: callbackPrefix,
+          providerId: 'google.com',
+          authFlowType: 'CODE_FLOW',
+          oauthScope: 'https://www.googleapis.com/auth/gmail.readonly',
+        }),
+      }
+    );
+    const createData: any = await createRes.json().catch(() => ({}));
+    if (!createRes.ok || !createData?.authUri || !createData?.sessionId) {
+      throw new Error(
+        createData?.error?.message || 'Google OAuth URL create nahi ho paaya. Internet check karein.'
+      );
+    }
+
+    const w = typeof window !== 'undefined' ? (window as any) : undefined;
+    if (!w?.JarvisAndroid || typeof w.JarvisAndroid.startDirectInAppGoogleOAuth !== 'function') {
+      return await this.signInWithGoogleExternalBrowserHandshake();
+    }
+
+    try {
+      localStorage.setItem(PENDING_OAUTH_SESSION_KEY, String(createData.sessionId));
+    } catch {}
+
+    const callbackUrl = await new Promise<string>((resolve, reject) => {
+      let settled = false;
+      const cleanup = () => {
+        if (this.activeBrowserOAuthCancel === cancelFn) {
+          this.activeBrowserOAuthCancel = null;
+        }
+        clearTimeout(timer);
+        if (typeof window !== 'undefined') {
+          window.removeEventListener('jarvis-oauth-redirect', onRedirect as EventListener);
+        }
+      };
+      const finishResolve = (url: string) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve(url);
+      };
+      const finishReject = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        try {
+          localStorage.removeItem(PENDING_OAUTH_SESSION_KEY);
+        } catch {}
+        reject(err);
+      };
+      const cancelFn = (reason?: string) => {
+        finishReject(new Error(reason || 'Google sign-in cancel kar diya gaya.'));
+      };
+      this.activeBrowserOAuthCancel = cancelFn;
+
+      const onRedirect = (ev: Event) => {
+        const detail = (ev as CustomEvent)?.detail || {};
+        if (detail.error) {
+          finishReject(
+            new Error(
+              detail.error === 'cancelled'
+                ? 'Google sign-in cancel kar diya gaya.'
+                : String(detail.error)
+            )
+          );
+          return;
+        }
+        if (detail.callbackUrl) {
+          finishResolve(String(detail.callbackUrl));
+        }
+      };
+
+      const timer = setTimeout(() => {
+        finishReject(new Error('Google sign-in timed out. Please try again.'));
+      }, 180_000);
+
+      window.addEventListener('jarvis-oauth-redirect', onRedirect as EventListener);
+      w.JarvisAndroid.startDirectInAppGoogleOAuth(String(createData.authUri), callbackPrefix);
+    });
+
+    try {
+      localStorage.removeItem(PENDING_OAUTH_SESSION_KEY);
+    } catch {}
+    return await this.exchangeGoogleOAuthRedirect(callbackUrl, String(createData.sessionId));
   }
 
   public async signInWithGoogle(): Promise<FirebaseUser | CustomEmailUser> {

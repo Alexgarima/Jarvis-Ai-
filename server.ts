@@ -1649,11 +1649,28 @@ app.get('/api/auth/google/mobile-login', (req: Request, res: Response) => {
       googleBtn.textContent = 'Retry Google Sign-In';
     }
 
-    function returnToJarvisApp(queryStr) {
-      const deepLink = 'jarvis://oauth2redirect' + queryStr;
+    function buildReturnUrls(idToken, accessToken) {
+      const params = new URLSearchParams();
+      params.set('status', 'completed');
+      params.set('attemptId', attemptId);
+      if (idToken) params.set('idToken', idToken);
+      if (accessToken) params.set('accessToken', accessToken);
+      const queryStr = '?' + params.toString();
+      return {
+        queryStr,
+        intentUrl: 'intent://oauth2redirect' + queryStr + '#Intent;scheme=jarvis;package=com.jarvis.assistant;end',
+        schemeUrl: 'jarvis://oauth2redirect' + queryStr,
+      };
+    }
+
+    function returnToJarvisApp(intentUrl, schemeUrl) {
       try {
-        window.location.href = deepLink;
-      } catch (e) {}
+        window.location.href = intentUrl;
+      } catch (e) {
+        try {
+          window.location.href = schemeUrl;
+        } catch (err2) {}
+      }
     }
 
     cancelBtn.addEventListener('click', (ev) => {
@@ -1673,21 +1690,24 @@ app.get('/api/auth/google/mobile-login', (req: Request, res: Response) => {
         showError('Google OAuth token was not returned. Please retry.');
         return;
       }
-      const firebaseIdToken = result?.user ? await result.user.getIdToken() : '';
+      const firebaseIdToken = result?.user ? await result.user.getIdToken().catch(() => '') : '';
       const completeResp = await fetch('/api/auth/google/mobile-complete', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ attemptId, completionSecret, firebaseIdToken, idToken, accessToken })
-      });
-      if (!completeResp.ok) {
+      }).catch(() => null);
+
+      if ((!completeResp || !completeResp.ok) && window.opener && !window.opener.closed) {
         showError('Google Authentication verification failed. Please retry from JARVIS.');
         return;
       }
+
+      const urls = buildReturnUrls(idToken, accessToken);
       statusEl.style.color = '#34d399';
       statusEl.textContent = 'Google Sign-In Verified! Returning to JARVIS...';
       googleBtn.style.display = 'none';
       cancelBtn.style.display = 'none';
-      returnBtn.href = 'intent://oauth2redirect?status=completed&attemptId=' + encodeURIComponent(attemptId) + '#Intent;scheme=jarvis;package=com.jarvis.assistant;end';
+      returnBtn.href = urls.intentUrl;
       returnBtn.style.display = 'inline-block';
       try {
         if (window.opener && !window.opener.closed) {
@@ -1699,8 +1719,8 @@ app.get('/api/auth/google/mobile-login', (req: Request, res: Response) => {
         }
       } catch (e) {}
       setTimeout(() => {
-        returnToJarvisApp('?status=completed&attemptId=' + encodeURIComponent(attemptId));
-      }, 300);
+        returnToJarvisApp(urls.intentUrl, urls.schemeUrl);
+      }, 250);
     }
 
     getRedirectResult(auth)

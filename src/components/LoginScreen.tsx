@@ -123,6 +123,25 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     authManager.cancelPendingGoogleSignIn('Google sign-in cancel kar diya gaya.');
   };
 
+  const handleDirectGoogleSignIn = async () => {
+    soundEffects.play('click');
+    setErrorMsg(null);
+    if (isOffline) {
+      setErrorMsg('No internet connection available. Please check your network.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const user = await authManager.signInWithGoogleDirectNoServer();
+      soundEffects.play('confirm');
+      onLoginSuccess(user);
+    } catch (err: any) {
+      setErrorMsg(String(err?.message || 'Direct Google sign-in failed. Please try again.'));
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleSaveServerUrl = () => {
     soundEffects.play('click');
     const cleaned = serverUrlInput.trim().replace(/\/+$/, '');
@@ -360,13 +379,30 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 </button>
               )}
 
+              {isAndroidApk && !loading && (
+                <button
+                  type="button"
+                  onClick={handleDirectGoogleSignIn}
+                  className={`w-full min-h-[40px] flex items-center justify-center gap-2 rounded-xl border text-xs font-medium cursor-pointer transition-colors ${
+                    errorMsg
+                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/20'
+                      : isDark
+                      ? 'border-white/10 text-zinc-300 hover:bg-white/5'
+                      : 'border-zinc-200 text-zinc-700 hover:bg-zinc-100'
+                  }`}
+                >
+                  <Shield className="w-3.5 h-3.5 text-[#10a37f]" />
+                  <span>Direct Google Login (No Server Required)</span>
+                </button>
+              )}
+
               <p
                 className={`text-[11px] text-center leading-relaxed ${
                   isDark ? 'text-zinc-400' : 'text-zinc-500'
                 }`}
               >
                 {isAndroidApk
-                  ? 'Google Chrome mein secure OAuth 2.0 login khulega aur verify hote hi wapas JARVIS mein return hoga.'
+                  ? 'Google Chrome mein secure OAuth 2.0 login khulega. Agar server URL blocked ho to Direct Google Login (No Server Required) use karein.'
                   : 'Uses official Google OAuth 2.0. JARVIS never sees or stores your Google password.'}
               </p>
             </div>
