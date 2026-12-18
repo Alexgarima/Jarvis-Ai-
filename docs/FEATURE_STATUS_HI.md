@@ -351,9 +351,17 @@ This document distinguishes existing source implementation from verified device 
 - **APK Modal API Origin Resolution (`src/components/DownloadApkModal.tsx`)**:
   - Routed `/api/jarvis/apk-info` and `/api/jarvis/download-apk` through `resolveApiUrl(...)` so both browser PWA and Android APK WebView resolve the active backend origin cleanly.
 
+### Phase 29: Automatic Speak, Speak Button & 404 / Auth-Gate Classification Fixes
+- **Neural TTS & Health Probe Hardening (`src/modules/VoiceManager.ts`, `src/utils/apiOrigin.ts`, `android/app/src/main/java/com/jarvis/assistant/MainActivity.java`)**:
+  - Added shared `isAuthGateUrlOrBody()` detection across client `fetch`, `probeServerHealth`, `AIManager`, and Android native HTTP bridges (`__cookie_check`, `accounts.google`, `_aistudio-iframe`, `aistudio.google`, `ServiceLogin`) so auth-gated preview redirects or HTML pages are accurately surfaced as Auth Gate errors instead of misleading `404` errors.
+  - Prevented `VoiceManager.fetchNeuralAudio` from calling `res.json()` on `200 text/html` responses and stopped relative Web `/api/jarvis/tts` `500`/`502` responses from cascading to the remote preview origin after retries exhaust.
+- **Speak Button, Local Greeting Fallback & Recovery UX (`src/components/ChatView.tsx`, `src/App.tsx`, `src/modules/AIManager.ts`)**:
+  - Cleared neural TTS cooldown cleanly via `voiceManager.resetNeuralTtsState()` when pressing **Speak**, cleared stale voice banners in `App.tsx` on recovery (`lastVoiceBannerRef`), kept deterministic local greetings/persona switches (`"जार्विस, कैसे हो?"`, `"Hello Friday"`) working even when the remote preview URL is auth-gated, and preserved server-only `GEMINI_API_KEY` handling (`Settings > Secrets`) alongside custom remote Server URL configuration in **Settings → Connected Apps**.
+
 ## Validation status
 
 - Updated validation results are recorded from the actual commands executed in this container (`npm test`, `npm run verify:source`, `npm run lint`, `npm run build`, `npx cap sync android`).
 - Real-device verification (Vivo V2065 Android 12 installation, foreground-service lifecycle stability, silent mic ON/OFF earcon check, Accessibility Service, Display over other apps, Default Digital Assistant, YouTube `play_query`, Background Live Voice & Floating Orb ON/OFF behavior, and Jarvis/Friday neural playback inside the APK): **must be verified on the physical Vivo V2065 Android 12 phone after rebuilding and installing the APK**.
+
 
 

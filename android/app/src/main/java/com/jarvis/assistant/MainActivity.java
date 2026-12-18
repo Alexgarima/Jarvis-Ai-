@@ -2101,10 +2101,14 @@ public class MainActivity extends BridgeActivity {
                     int code = conn.getResponseCode();
                     String contentType = conn.getContentType();
                     String location = conn.getHeaderField("Location");
+                    String locLower = location != null ? location.toLowerCase(Locale.ROOT) : "";
                     boolean redirectedToAuth =
                             (code >= 300 && code < 400) &&
-                            location != null &&
-                            (location.contains("__cookie_check") || location.contains("accounts.google"));
+                            (locLower.contains("__cookie_check")
+                                    || locLower.contains("accounts.google")
+                                    || locLower.contains("_aistudio-iframe")
+                                    || locLower.contains("aistudio.google")
+                                    || locLower.contains("servicelogin"));
 
                     java.io.InputStream is = (code >= 200 && code < 400)
                             ? conn.getInputStream()
@@ -2126,6 +2130,12 @@ public class MainActivity extends BridgeActivity {
                         }
                         try { is.close(); } catch (Throwable ignored) {}
                         bodyText = new String(baos.toByteArray(), StandardCharsets.UTF_8);
+                    }
+                    if (!redirectedToAuth && contentType != null && contentType.toLowerCase(Locale.ROOT).contains("text/html")) {
+                        String bodySnippet = bodyText.length() > 2048 ? bodyText.substring(0, 2048).toLowerCase(Locale.ROOT) : bodyText.toLowerCase(Locale.ROOT);
+                        if (bodySnippet.contains("__cookie_check") || bodySnippet.contains("_aistudio-iframe") || bodySnippet.contains("servicelogin")) {
+                            redirectedToAuth = true;
+                        }
                     }
 
                     resObj.put("ok", code >= 200 && code < 300 && !redirectedToAuth);
@@ -5009,7 +5019,8 @@ public class MainActivity extends BridgeActivity {
             int code = conn.getResponseCode();
             if (code >= 300 && code < 400) {
                 String location = conn.getHeaderField("Location");
-                if (location != null && (location.contains("__cookie_check") || location.contains("accounts.google"))) {
+                String locLower = location != null ? location.toLowerCase(Locale.ROOT) : "";
+                if (locLower.contains("__cookie_check") || locLower.contains("accounts.google") || locLower.contains("_aistudio-iframe") || locLower.contains("aistudio.google") || locLower.contains("servicelogin")) {
                     return new NeuralTtsFetchResult(null, "Voice server auth blocked (302)");
                 }
                 return new NeuralTtsFetchResult(null, "Voice server redirect (" + code + ")");
@@ -5723,7 +5734,8 @@ public class MainActivity extends BridgeActivity {
             int code = conn.getResponseCode();
             if (code >= 300 && code < 400) {
                 String location = conn.getHeaderField("Location");
-                if (location != null && (location.contains("__cookie_check") || location.contains("accounts.google"))) {
+                String locLower = location != null ? location.toLowerCase(Locale.ROOT) : "";
+                if (locLower.contains("__cookie_check") || locLower.contains("accounts.google") || locLower.contains("_aistudio-iframe") || locLower.contains("aistudio.google") || locLower.contains("servicelogin")) {
                     return "AI Server authentication blocked (302). Settings mein apna active Server URL set karein.";
                 }
                 return "AI Server redirect error (" + code + "). Settings mein Server URL verify karein.";

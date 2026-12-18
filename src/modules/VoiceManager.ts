@@ -6,6 +6,7 @@ import {
   classifyApiFailure,
   ClientApiErrorType,
   getApiEndpointCandidates,
+  isAuthGateUrlOrBody,
   isRelativeEndpointAuthoritativeResponse,
   nativeHttpRequestViaBridge,
   shouldRetryTransientFailure,
@@ -1004,8 +1005,12 @@ class VoiceManager {
             clearTimeout(timer);
             this.activeTtsAbortControllers.delete(controller);
 
-            if (res.ok) {
-              const data = await res.json();
+            const resCt = (res.headers?.get?.('content-type') || '').toLowerCase();
+            let redirectedToAuth = Boolean(res.redirected && isAuthGateUrlOrBody(res.url || ''));
+            const isHtmlOrTextCt = resCt.includes('html') || resCt.includes('text/plain');
+
+            if (res.ok && !redirectedToAuth && !isHtmlOrTextCt) {
+              const data = await res.json().catch(() => null);
               if (data?.audioBase64) {
                 const isJarvisMale =
                   profile.type === 'jarvis' ||
@@ -1048,19 +1053,25 @@ class VoiceManager {
             const shouldTryNativeForResponse =
               hasNativeHttpBridge &&
               /^https?:\/\//i.test(url) &&
-              (res.status === 0 || res.type === 'opaque' || (res.redirected && /__cookie_check|accounts\.google/i.test(res.url || '')));
+              (res.status === 0 || res.type === 'opaque' || redirectedToAuth);
             if (shouldTryNativeForResponse) {
               throw new Error(`WebView HTTP ${res.status || 0} fallback to native`);
             }
 
             let errJson: any = null;
-            try {
-              errJson = await res.json();
-            } catch {}
-            const redirectedToAuth = Boolean(
-              res.redirected && /__cookie_check|accounts\.google/i.test(res.url || '')
-            );
-            const resCt = (res.headers?.get?.('content-type') || '').toLowerCase();
+            let bodySnippet = '';
+            if (resCt.includes('json')) {
+              try {
+                errJson = await res.json();
+              } catch {}
+            } else {
+              try {
+                bodySnippet = await res.text();
+              } catch {}
+              if (!redirectedToAuth && isAuthGateUrlOrBody(res.url || '', bodySnippet)) {
+                redirectedToAuth = true;
+              }
+            }
             const classified = classifyApiFailure({
               status: res.status,
               errorType: errJson?.errorType,
@@ -1074,10 +1085,14 @@ class VoiceManager {
             lastErrorType = classified.type;
             lastServerMsg = classified.userMessageHi || String(errJson?.error || '');
 
+            const isGatewayRetryable = res.status === 500 || res.status === 502 || res.status === 503;
+            const willRetrySameEndpoint =
+              attempt === 0 && isGatewayRetryable && shouldRetryTransientFailure(classified);
+
             if (isRelativeEndpointAuthoritativeResponse(url, res.status, resCt, redirectedToAuth)) {
-              // Same-origin backend already answered; do not cascade to remote URL
+              // Same-origin backend already answered; only allow retry on current URL before stopping cascade
               lastErrorType = classified.type;
-              if (res.status !== 500 && res.status !== 502) {
+              if (!willRetrySameEndpoint) {
                 cancelledByCaller = false;
                 endpoints.length = 0;
                 break;
@@ -1086,11 +1101,10 @@ class VoiceManager {
 
             if (classified.type === 'quota' || classified.type === 'auth') {
               failureCooldownMs = 0;
+              endpoints.length = 0;
               break;
             }
-            // Retry once on transient 500/502/503 gateway hiccups (when not auth/quota) so chunks stay seamless.
-            const isGatewayRetryable = res.status === 500 || res.status === 502 || res.status === 503;
-            if (!isGatewayRetryable || !shouldRetryTransientFailure(classified) || attempt === 1) {
+            if (!willRetrySameEndpoint) {
               break;
             }
             await new Promise((r) => setTimeout(r, 350));
@@ -1157,13 +1171,16 @@ class VoiceManager {
                     errJson = JSON.parse(nativeRes.body || 'null');
                   } catch {}
                 }
+                const nativeAuthGate =
+                  nativeRes.redirectedToAuth ||
+                  isAuthGateUrlOrBody(nativeRes.location || '', nativeRes.body || '');
                 const classified = classifyApiFailure({
                   status: nativeRes.status,
                   errorType: errJson?.errorType,
                   code: errJson?.code,
                   message:
                     [errJson?.error, errJson?.details].filter(Boolean).join(' ') || nativeRes.error,
-                  redirectedToAuth: nativeRes.redirectedToAuth,
+                  redirectedToAuth: nativeAuthGate,
                   cleartextBlocked: nativeRes.cleartextBlocked,
                   isTimeout: nativeRes.isTimeout,
                   nonJsonResponse: nativeRes.status > 0 && !nativeCt.includes('json'),

@@ -473,6 +473,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           } else {
                             soundEffects.play('click');
                             voiceManager.stop();
+                            voiceManager.resetNeuralTtsState();
                             setSpeakingMsgId(msg.id);
                             const fullSpoken = resolveFullSpokenText(msg.text, msg.displayText);
                             voiceManager

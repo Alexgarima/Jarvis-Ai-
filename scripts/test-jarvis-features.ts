@@ -3797,4 +3797,79 @@ test('46. Vedic Astrologer & Accurate Janam Kundli: Lahiri astronomical math, Da
   assert.ok(appSrc.includes('<AstrologerModal') && appSrc.includes("action.action === 'open_astrologer'"));
 });
 
+test('Voice TTS guards: HTML 200 auth gate never crashes JSON parse or becomes fake 404, relative 502 never cascades to remote 404, and Speak resets cooldown', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { isAuthGateUrlOrBody, probeServerHealth } = await import('../src/utils/apiOrigin');
+
+  assert.equal(isAuthGateUrlOrBody('https://example.com/_aistudio-iframe'), true);
+  assert.equal(isAuthGateUrlOrBody('https://example.com', '<script src="/_aistudio-iframe.js"></script>'), true);
+  assert.equal(isAuthGateUrlOrBody('https://example.com/api/health', '{"ok":true}'), false);
+
+  const prevFetch = globalThis.fetch;
+  const prevOnLine = navigator.onLine;
+  const prevBridge = (window as any).JarvisAndroid;
+  try {
+    Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
+    (window as any).JarvisAndroid = undefined;
+
+    // 1. HTML 200 auth gate on /api/health classifies as 'auth', not 'not_found'
+    globalThis.fetch = (async () =>
+      new Response('<html><script src="/_aistudio-iframe.js"></script></html>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      })) as any;
+    const htmlAuthProbe = await probeServerHealth('https://ais-pre-example.run.app');
+    assert.equal(htmlAuthProbe.ok, false);
+    assert.equal(htmlAuthProbe.errorType, 'auth');
+
+    // 2. Relative /api/jarvis/tts returning 502 twice must NOT cascade to remote ais-pre URL and overwrite with 404
+    (voiceManager as any).ttsAudioCache?.clear?.();
+    (voiceManager as any).ttsPendingPromises?.clear?.();
+    voiceManager.markNeuralTtsAvailable();
+    const ttsUrls: string[] = [];
+    globalThis.fetch = (async (input: any) => {
+      const url = typeof input === 'string' ? input : input?.url || String(input);
+      ttsUrls.push(url);
+      if (url.includes('ais-pre-')) {
+        return new Response('<html>404</html>', { status: 404, headers: { 'Content-Type': 'text/html' } });
+      }
+      return new Response(
+        JSON.stringify({ errorType: 'server', error: 'Primary backend temporary 502.' }),
+        { status: 502, headers: { 'Content-Type': 'application/json' } }
+      );
+    }) as any;
+
+    const failedTts = await (voiceManager as any).fetchNeuralAudio(
+      'Checking same origin 502 non-cascade.',
+      { id: 'jarvis-default', type: 'jarvis' },
+      18500
+    );
+    assert.equal(failedTts, null);
+    assert.equal(
+      ttsUrls.some((u) => u.includes('ais-pre-')),
+      false,
+      `Relative 502 must not cascade to ais-pre 404: ${ttsUrls.join(', ')}`
+    );
+    assert.match(voiceManager.getEngineStatus().engineNotice || '', /Primary backend temporary 502/i);
+
+    // 3. Verify ChatView Speak button clears Neural TTS cooldown & App clears stale voice banners
+    const chatViewSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/ChatView.tsx'), 'utf8');
+    const appSrc = fs.readFileSync(path.join(process.cwd(), 'src/App.tsx'), 'utf8');
+    const mainActivitySrc = fs.readFileSync(
+      path.join(process.cwd(), 'android/app/src/main/java/com/jarvis/assistant/MainActivity.java'),
+      'utf8'
+    );
+    assert.ok(chatViewSrc.includes('voiceManager.resetNeuralTtsState()'));
+    assert.ok(appSrc.includes('lastVoiceBannerRef'));
+    assert.ok(mainActivitySrc.includes('_aistudio-iframe'));
+  } finally {
+    voiceManager.markNeuralTtsAvailable();
+    (window as any).JarvisAndroid = prevBridge;
+    globalThis.fetch = prevFetch;
+    Object.defineProperty(navigator, 'onLine', { value: prevOnLine, configurable: true });
+  }
+});
+
+
 

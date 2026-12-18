@@ -38,6 +38,7 @@ import {
   classifyApiFailure,
   getApiEndpointCandidates,
   getRemoteApiOrigin,
+  isAuthGateUrlOrBody,
   isRelativeEndpointAuthoritativeResponse,
   nativeHttpRequestViaBridge,
 } from '../utils/apiOrigin';
@@ -3849,9 +3850,7 @@ class AIManager {
               signal: controller.signal,
             });
             const contentType = (res.headers?.get?.('content-type') || '').toLowerCase();
-            const redirectedToAuth = Boolean(
-              res.redirected && /__cookie_check|accounts\.google/i.test(res.url || '')
-            );
+            const redirectedToAuth = Boolean(res.redirected && isAuthGateUrlOrBody(res.url || ''));
 
             if (res.ok && !redirectedToAuth && contentType.includes('text/event-stream') && res.body) {
               if (url.startsWith('/')) {
@@ -4015,9 +4014,7 @@ class AIManager {
             clearTimeout(timeoutId);
             options?.signal?.removeEventListener('abort', onExternalAbort);
             const contentType = (res.headers?.get?.('content-type') || '').toLowerCase();
-            const redirectedToAuth = Boolean(
-              res.redirected && /__cookie_check|accounts\.google/i.test(res.url || '')
-            );
+            const redirectedToAuth = Boolean(res.redirected && isAuthGateUrlOrBody(res.url || ''));
             if (res.ok && !redirectedToAuth && contentType.includes('application/json')) {
               const parsed = await res.json();
               if (parsed && (parsed.spokenResponse || parsed.displayText)) {
@@ -4099,12 +4096,15 @@ class AIManager {
                       errJson = JSON.parse(nativeRes.body || 'null');
                     } catch {}
                   }
+                  const nativeAuthGate =
+                    nativeRes.redirectedToAuth ||
+                    isAuthGateUrlOrBody(nativeRes.location || '', nativeRes.body || '');
                   const classified = classifyApiFailure({
                     status: nativeRes.status,
                     errorType: errJson?.errorType,
                     code: errJson?.code,
                     message: errJson?.error || nativeRes.error,
-                    redirectedToAuth: nativeRes.redirectedToAuth,
+                    redirectedToAuth: nativeAuthGate,
                     cleartextBlocked: nativeRes.cleartextBlocked,
                     isTimeout: nativeRes.isTimeout,
                     nonJsonResponse: nativeRes.status > 0 && !nativeCt.includes('json'),
@@ -4300,15 +4300,13 @@ class AIManager {
         if (previousRecall) {
           return this.cleanseResponse(previousRecall, userName);
         }
-        if (classified.type !== 'auth' && classified.type !== 'quota') {
-          const casualFallback = this.matchCasualGreetingOrConversation(
-            prompt,
-            priorPersona,
-            priorRelationship
-          );
-          if (casualFallback) {
-            return this.cleanseResponse(casualFallback, userName);
-          }
+        const casualFallback = this.matchCasualGreetingOrConversation(
+          prompt,
+          priorPersona,
+          priorRelationship
+        );
+        if (casualFallback) {
+          return this.cleanseResponse(casualFallback, userName);
         }
       }
 
@@ -4360,12 +4358,7 @@ class AIManager {
         localRes.structuredAction?.element === 'generic_fallback' ||
         localRes.structuredAction?.element === 'live_feed_offline';
 
-      if (
-        isGenericFallback ||
-        classified.type === 'auth' ||
-        classified.type === 'quota' ||
-        classified.type === 'bad_request'
-      ) {
+      if (isGenericFallback) {
         const currentRemote = getRemoteApiOrigin();
         const headingMap: Record<ClientApiErrorType, string> = {
           offline: '### 📡 Internet Connection Band Hai',
@@ -4894,9 +4887,7 @@ Bharat mein sabhi platforms par **Indian Railways ka base ticket fare 100% same*
         clearTimeout(timer);
         signal?.removeEventListener('abort', onExternalAbort);
         const contentType = (res.headers?.get?.('content-type') || '').toLowerCase();
-        const redirectedToAuth = Boolean(
-          res.redirected && /__cookie_check|accounts\.google/i.test(res.url || '')
-        );
+        const redirectedToAuth = Boolean(res.redirected && isAuthGateUrlOrBody(res.url || ''));
         if (res.ok && !redirectedToAuth && contentType.includes('application/json')) {
           const data = await res.json();
           if (data && (data.displayText || data.spokenResponse)) {

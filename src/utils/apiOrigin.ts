@@ -104,6 +104,11 @@ export function getApiEndpointCandidates(path: string): string[] {
   return [cleanPath, remote];
 }
 
+export function isAuthGateUrlOrBody(urlOrLocation?: string, bodySnippet?: string): boolean {
+  const combined = `${String(urlOrLocation || '')}\n${String(bodySnippet || '').slice(0, 1500)}`;
+  return /__cookie_check|accounts\.google|_aistudio-iframe|aistudio\.google|servicelogin/i.test(combined);
+}
+
 export function isRelativeEndpointAuthoritativeResponse(
   url: string,
   status: number,
@@ -191,7 +196,7 @@ export function classifyApiFailure(input: {
     status === 403 ||
     input.redirectedToAuth ||
     input.code === 'AI_KEY_NOT_CONFIGURED' ||
-    /unauthorized|forbidden|api.?key|not configured|auth gate|__cookie_check/i.test(lower)
+    /unauthorized|forbidden|api.?key|not configured|auth gate|__cookie_check|_aistudio-iframe|servicelogin/i.test(lower)
   ) {
     const isMissingKey =
       input.code === 'AI_KEY_NOT_CONFIGURED' || /not configured|api.?key/i.test(lower);
@@ -474,7 +479,7 @@ export async function probeServerHealth(originOverride?: string): Promise<Server
       const res = await fetch(url, { signal: controller.signal });
       lastStatus = res.status;
       const ct = (res.headers.get('content-type') || '').toLowerCase();
-      const redirectedToAuth = Boolean(res.redirected && /__cookie_check|accounts\.google/i.test(res.url || ''));
+      let redirectedToAuth = Boolean(res.redirected && isAuthGateUrlOrBody(res.url || ''));
       if (res.ok && ct.includes('application/json') && !redirectedToAuth) {
         const json = await res.json().catch(() => null);
         if (json && json.ok) {
@@ -489,6 +494,12 @@ export async function probeServerHealth(originOverride?: string): Promise<Server
               ? 'JARVIS AI Backend online aur connected hai.'
               : 'Backend reachable hai, lekin server par GEMINI_API_KEY configured nahi hai.',
           };
+        }
+      }
+      if (!redirectedToAuth && ct.includes('text/html')) {
+        const htmlSnippet = await res.text().catch(() => '');
+        if (isAuthGateUrlOrBody(res.url || '', htmlSnippet)) {
+          redirectedToAuth = true;
         }
       }
       if (res.status === 404 || res.status === 401 || res.status === 403 || redirectedToAuth || !ct.includes('application/json')) {
@@ -526,7 +537,10 @@ export async function probeServerHealth(originOverride?: string): Promise<Server
               }
             } catch {}
           }
-          if (nativeRes.redirectedToAuth || nativeRes.status === 401 || nativeRes.status === 403 || nativeRes.cleartextBlocked) {
+          const nativeAuthGate =
+            nativeRes.redirectedToAuth ||
+            isAuthGateUrlOrBody(nativeRes.location || '', nativeRes.body || '');
+          if (nativeAuthGate || nativeRes.status === 401 || nativeRes.status === 403 || nativeRes.cleartextBlocked) {
             sawNotFoundOrAuth = true;
             lastErrorType = 'auth';
           } else if (nativeRes.status === 404 || (!nativeRes.ok && nativeRes.status >= 300 && nativeRes.status < 500)) {

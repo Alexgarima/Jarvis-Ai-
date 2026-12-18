@@ -328,6 +328,7 @@ export default function App() {
   const wakeCallbackRef = useRef<(inlineCommand?: string) => void>(() => {});
   const syncedWakeEnabledRef = useRef<boolean | null>(null);
   const tempOutsideWakeStartedRef = useRef<boolean>(false);
+  const lastVoiceBannerRef = useRef<string | null>(null);
 
   const userMeta = useMemo(() => getUserDisplayName(currentUser), [currentUser]);
   const effectiveUserName = useMemo(() => {
@@ -644,7 +645,12 @@ export default function App() {
     });
     const unsubVoiceNotice = voiceManager.onVoiceNotice((notice) => {
       if (notice) {
+        lastVoiceBannerRef.current = notice;
         setStatusNotice(notice);
+      } else if (lastVoiceBannerRef.current) {
+        const prevVoiceNotice = lastVoiceBannerRef.current;
+        lastVoiceBannerRef.current = null;
+        setStatusNotice((curr) => (curr === prevVoiceNotice ? null : curr));
       }
     });
     const unsubPerms = permissionManager.subscribe((key: AppPermissionKey, granted: boolean) => {
@@ -2289,7 +2295,7 @@ export default function App() {
           >
             <span className="flex-1 min-w-[180px] font-medium leading-snug">{statusNotice}</span>
             <div className="flex items-center gap-1.5 shrink-0">
-              {/AI Server|Neural Voice|Auth Gate|404|unreachable|GEMINI_API_KEY|quota|rate limit|credits|billing|AI service/i.test(
+              {/AI Server|Remote AI Backend|Server URL|Authentication|Neural Voice|Auth Gate|404|unreachable|GEMINI_API_KEY|quota|rate limit|credits|billing|AI service/i.test(
                 statusNotice
               ) && (
                 <>
