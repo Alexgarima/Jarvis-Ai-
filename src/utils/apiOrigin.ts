@@ -207,7 +207,7 @@ export function classifyApiFailure(input: {
       message: msg || 'Authentication or API configuration failed',
       userMessageHi: isMissingKey
         ? 'AI Server par Gemini API key (GEMINI_API_KEY) configured nahi hai, isliye online AI jawab abhi uplabdh nahi hai.'
-        : 'Remote AI Server URL public nahi hai ya authentication blocked hai (401/403 Auth Gate). Settings → Connected Apps mein server URL verify karein.',
+        : 'AI Studio ki default URL (ais-pre...) browser auth-gate ke peeche locked hai (HTTP 302), isliye APK direct connect nahi kar pa rahi. Public Cloud Run / Render / Cloudflare Tunnel URL daalein ya Phone Voice Backup ON karein.',
       retryable: false,
     };
   }
@@ -568,7 +568,7 @@ export async function probeServerHealth(originOverride?: string): Promise<Server
     errorType: lastErrorType,
     reason:
       lastErrorType === 'auth'
-        ? `Remote server URL (${lastUrl.replace(/\/api\/health$/, '')}) AI Studio Auth Gate / Security ke peeche locked hai (HTTP ${lastStatus || 403}). APK ke liye public HTTPS Shared App / Cloud Run URL use karein.`
+        ? `Remote server URL (${lastUrl.replace(/\/api\/health$/, '')}) AI Studio Auth Gate / Security ke peeche locked hai (HTTP ${lastStatus || 302}). AI Studio preview URL APK ke liye blocked rehti hai — public Cloud Run / Render / Tunnel HTTPS URL use karein.`
         : sawNotFoundOrAuth
         ? `Remote server URL (${lastUrl.replace(/\/api\/health$/, '')}) abhi active/published nahi hai (HTTP ${lastStatus || 404}). AI Studio mein App Share/Deploy karein ya Settings → Connected Apps mein apna live Server URL save karein.`
         : lastErrorType === 'timeout'

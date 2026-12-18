@@ -991,21 +991,25 @@ test('VoiceManager unifies Neural TTS first across APK & Web and preserves JARVI
     assert.equal(neuralFetchCount, 1);
     assert.equal(spokenCalls.length, 0);
 
-    // Mobile / OS TTS fallback stays permanently disabled even if legacy opt-in or hidden visibility is triggered
-    voiceManager.setAllowOfflineDeviceFallback(true);
-    voiceManager.setSelectedSystemVoiceURI('android_native:en-us-x-sfg-local');
-    assert.equal(voiceManager.getAllowOfflineDeviceFallback(), false);
-    assert.equal(voiceManager.getSelectedSystemVoiceURI(), null);
-
+    // Default mode (allowOfflineDeviceFallback === false) must NEVER silently fall back to Android Native TTS
     voiceManager.markNeuralTtsUnavailable(60_000);
-    await voiceManager.speak('Hello Mohit, offline jarvis.');
-    assert.equal(spokenCalls.length, 0, 'Android Native TTS must NEVER play');
+    await voiceManager.speak('Default offline par native TTS nahi chalegi.');
+    assert.equal(spokenCalls.length, 0, 'Default mode must not silently fall back to Android Native TTS');
 
+    // Explicit opt-in allowOfflineDeviceFallback(true) enables Phone Voice backup cleanly
+    voiceManager.setAllowOfflineDeviceFallback(true);
+    assert.equal(voiceManager.getAllowOfflineDeviceFallback(), true);
+    assert.equal(voiceManager.getSelectedSystemVoiceURI(), null);
+    await voiceManager.speak('Hello Mohit, opt-in phone voice ready.');
+    assert.equal(spokenCalls.length, 1, 'Opted-in Android Native TTS should speak when Neural TTS is unavailable');
+
+    // Switching profile resets cooldown so FRIDAY continues using Gemini Neural TTS when server is healthy
+    voiceManager.setAllowOfflineDeviceFallback(false);
     voiceManager.setVoiceProfile('friday-cyber');
     assert.equal(voiceManager.getCurrentProfile().type, 'friday');
     await voiceManager.speak('Hello Mohit, FRIDAY ready hai.');
     assert.equal(neuralFetchCount >= 2, true, 'FRIDAY must continue using Gemini Neural TTS');
-    assert.equal(spokenCalls.length, 0, 'Android Native TTS must NEVER play for FRIDAY either');
+    assert.equal(spokenCalls.length, 1, 'FRIDAY uses Neural TTS without invoking native TTS when healthy');
   } finally {
     voiceManager.setVoiceProfile('jarvis-default');
     voiceManager.setAllowOfflineDeviceFallback(false);
@@ -1287,17 +1291,24 @@ test('Phase 14: Voice speaking guard blocks late mic-mute callbacks, Neural TTS 
     assert.ok(jsSpeakingStates.includes(true));
     assert.equal(jsSpeakingStates[jsSpeakingStates.length - 1], false);
 
-    // 3. Even if legacy opt-in allowOfflineDeviceFallback(true) or hidden state occurs, mobile native TTS stays permanently OFF
-    voiceManager.setAllowOfflineDeviceFallback(true);
+    // 3. While allowOfflineDeviceFallback === false (default), even hidden visibility must NOT trigger mobile native TTS
     assert.equal(voiceManager.getAllowOfflineDeviceFallback(), false);
     const prevVis = document.visibilityState;
     Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
     try {
-      await voiceManager.speak('Hidden page par bhi mobile voice nahi chalegi.');
+      await voiceManager.speak('Hidden page par bhi default mode me mobile voice nahi chalegi.');
     } finally {
       Object.defineProperty(document, 'visibilityState', { value: prevVis, configurable: true });
     }
-    assert.equal(nativeCalls.length, 0, 'Mobile native TTS must stay permanently disabled');
+    assert.equal(nativeCalls.length, 0, 'Default mode must not silently fall back to mobile native TTS');
+
+    // Explicit user opt-in allowOfflineDeviceFallback(true) enables Phone Voice backup on Neural TTS failure
+    voiceManager.setAllowOfflineDeviceFallback(true);
+    assert.equal(voiceManager.getAllowOfflineDeviceFallback(), true);
+    voiceManager.markNeuralTtsAvailable();
+    await voiceManager.speak('Opt-in hone par phone voice backup kaam karega.');
+    assert.ok(nativeCalls.length >= 1, 'Opted-in Phone Voice backup should invoke JarvisAndroid.speakNativeTts');
+    voiceManager.setAllowOfflineDeviceFallback(false);
 
     // 4. Late SpeechRecognition onaudioend / onend must NOT mute STREAM_MUSIC while VoiceManager is speaking
     await speechManager.startRecording({ onTranscriptChange: () => {} });
@@ -3871,5 +3882,233 @@ test('Voice TTS guards: HTML 200 auth gate never crashes JSON parse or becomes f
   }
 });
 
+test('Android Google Login opens external Chrome browser instead of in-app WebView dialog and handles deep-link/poll', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const manifestSrc = fs.readFileSync(
+    path.join(process.cwd(), 'android/app/src/main/AndroidManifest.xml'),
+    'utf8'
+  );
+  const mainActivitySrc = fs.readFileSync(
+    path.join(process.cwd(), 'android/app/src/main/java/com/jarvis/assistant/MainActivity.java'),
+    'utf8'
+  );
+  const loginScreenSrc = fs.readFileSync(
+    path.join(process.cwd(), 'src/components/LoginScreen.tsx'),
+    'utf8'
+  );
 
+  // 1. AndroidManifest queries Google Chrome and declares jarvis://oauth2redirect deep-link
+  assert.ok(manifestSrc.includes('<package android:name="com.android.chrome" />'));
+  assert.ok(manifestSrc.includes('android:scheme="jarvis" android:host="oauth2redirect"'));
+
+  // 2. MainActivity exposes openUrlInChrome and never creates new WebView inside startNativeGoogleOAuth
+  const oauthSectionStart = mainActivitySrc.indexOf('public void startNativeGoogleOAuth');
+  const oauthSectionEnd = mainActivitySrc.indexOf('public String getNativeTtsVoices', oauthSectionStart);
+  const oauthSection = mainActivitySrc.slice(oauthSectionStart, oauthSectionEnd);
+  assert.ok(mainActivitySrc.includes('public boolean openUrlInChrome('));
+  assert.ok(mainActivitySrc.includes('"com.android.chrome"'));
+  assert.ok(oauthSection.includes('launchExternalChromeUrl'));
+  assert.equal(oauthSection.includes('new WebView('), false);
+
+  // 3. LoginScreen exposes Chrome copy, Cancel Sign-In, and APK Server URL Setup
+  assert.ok(loginScreenSrc.includes('Continue with Google in Chrome'));
+  assert.ok(loginScreenSrc.includes('Cancel Sign-In'));
+  assert.ok(loginScreenSrc.includes('Server URL Setup'));
+
+  // 4. AuthManager routes Android APK sign-in through JarvisAndroid.openUrlInChrome (not in-app WebView dialog)
+  const { authManager, isAndroidNativeEnvironment } = await import('../src/modules/AuthManager');
+  const prevFetch = globalThis.fetch;
+  const prevOnLine = navigator.onLine;
+  const prevBridge = (window as any).JarvisAndroid;
+  const openedChromeUrls: string[] = [];
+  let inAppDialogCalled = false;
+
+  try {
+    Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
+    (window as any).JarvisAndroid = {
+      openUrlInChrome: (url: string) => {
+        openedChromeUrls.push(url);
+        return true;
+      },
+      startNativeGoogleOAuth: () => {
+        inAppDialogCalled = true;
+      },
+    };
+    assert.equal(isAndroidNativeEnvironment(), true);
+
+    // 4a. Fail fast with SERVER_CONFIG_REQUIRED if health probe reports 404/auth gate before opening Chrome
+    globalThis.fetch = (async () =>
+      new Response('<html><script src="/_aistudio-iframe.js"></script></html>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html' },
+      })) as any;
+    await assert.rejects(
+      () => authManager.signInWithGoogle(),
+      (err: any) => err?.code === 'SERVER_CONFIG_REQUIRED'
+    );
+    assert.equal(openedChromeUrls.length, 0);
+    assert.equal(inAppDialogCalled, false);
+
+    // 4b. Healthy server opens Chrome URL & rejects immediately if jarvis://oauth2redirect?error=cancelled arrives
+    globalThis.fetch = (async (input: any) => {
+      const url = typeof input === 'string' ? input : String(input?.url || input);
+      if (url.includes('/api/health')) {
+        return new Response(JSON.stringify({ ok: true, aiConfigured: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ status: 'pending' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as any;
+
+    const signInPromise = authManager.signInWithGoogle();
+    await new Promise((r) => setTimeout(r, 25));
+    assert.equal(openedChromeUrls.length, 1);
+    assert.match(openedChromeUrls[0], /\/api\/auth\/google\/mobile-login\?attemptId=oauth_/);
+    assert.equal(inAppDialogCalled, false);
+
+    window.dispatchEvent(
+      new CustomEvent('jarvis-oauth-redirect', {
+        detail: { callbackUrl: 'jarvis://oauth2redirect?error=cancelled' },
+      })
+    );
+    await assert.rejects(() => signInPromise, /cancel/i);
+  } finally {
+    authManager.cancelPendingGoogleSignIn();
+    (window as any).JarvisAndroid = prevBridge;
+    globalThis.fetch = prevFetch;
+    Object.defineProperty(navigator, 'onLine', { value: prevOnLine, configurable: true });
+  }
+});
+
+test('Auth-Gate Neural TTS cooldown prevents repeated automatic-speak blocks and opt-in Phone Voice Backup speaks cleanly', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { probeServerHealth } = await import('../src/utils/apiOrigin');
+
+  const prevFetch = globalThis.fetch;
+  const prevOnLine = navigator.onLine;
+  const prevBridge = (window as any).JarvisAndroid;
+  const prevSpeechSynth = (window as any).speechSynthesis;
+  const prevUtterance = (globalThis as any).SpeechSynthesisUtterance;
+  const prevAllowOffline = voiceManager.getAllowOfflineDeviceFallback();
+  const prevSysVoice = voiceManager.getSelectedSystemVoiceURI();
+
+  let fetchCount = 0;
+  let nativeTtsCalls = 0;
+  let browserSynthCalls = 0;
+
+  try {
+    Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
+    (voiceManager as any).ttsAudioCache?.clear?.();
+    (voiceManager as any).ttsPendingPromises?.clear?.();
+    voiceManager.setSelectedSystemVoiceURI(null);
+    voiceManager.setVoiceProfile('jarvis-default');
+
+    // 1. Auth-gated server health probe explains public HTTPS hosting requirement clearly
+    globalThis.fetch = (async () =>
+      new Response('<html><script src="/_aistudio-iframe.js"></script></html>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html' },
+      })) as any;
+
+    const health = await probeServerHealth('https://ais-pre-example.run.app');
+    assert.equal(health.ok, false);
+    assert.equal(health.errorType, 'auth');
+    assert.match(health.reason, /Auth Gate|302|public HTTPS|Phone Voice/i);
+
+    // 2. Auth-gated /api/jarvis/tts sets 15s cooldown so immediate second automatic chunk does not re-hammer blocked URL
+    voiceManager.setAllowOfflineDeviceFallback(false);
+    voiceManager.resetNeuralTtsState();
+    (window as any).JarvisAndroid = undefined;
+    (window as any).speechSynthesis = {
+      paused: false,
+      speaking: false,
+      pending: false,
+      getVoices: () => [],
+      resume: () => {},
+      cancel: () => {},
+      speak: () => {
+        browserSynthCalls += 1;
+      },
+    };
+    (globalThis as any).SpeechSynthesisUtterance = class MockUtt {
+      text = '';
+      lang = 'en-IN';
+      pitch = 1;
+      rate = 1;
+      volume = 1;
+      onend: any;
+      onerror: any;
+      constructor(t: string) {
+        this.text = t;
+      }
+    };
+
+    globalThis.fetch = (async () => {
+      fetchCount += 1;
+      return new Response('<html><script src="/_aistudio-iframe.js"></script></html>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html' },
+      });
+    }) as any;
+
+    await voiceManager.speak('Pehli automatic line.');
+    const fetchesAfterFirst = fetchCount;
+    assert.equal(fetchesAfterFirst, 1);
+    assert.ok((voiceManager as any).neuralTtsUnavailableUntil > Date.now() + 5000);
+    assert.equal(browserSynthCalls, 0, 'Default mode never falls back silently to browser TTS');
+
+    await voiceManager.speak('Doosri automatic line.');
+    assert.equal(fetchCount, fetchesAfterFirst, 'Cooldown must skip redundant auth-gated fetches on next automatic chunk');
+
+    // 3. Explicit opt-in Phone Voice Backup speaks via Browser SpeechSynthesis when Neural TTS is Auth Blocked
+    voiceManager.setAllowOfflineDeviceFallback(true);
+    (window as any).speechSynthesis.speak = (utt: any) => {
+      browserSynthCalls += 1;
+      setTimeout(() => utt.onend?.(), 5);
+    };
+    await voiceManager.speak('Ab phone voice backup ON hai.');
+    assert.equal(browserSynthCalls, 1);
+
+    // 4. Inside Android APK, opt-in Phone Voice Backup uses JarvisAndroid.speakNativeTts cleanly
+    (window as any).JarvisAndroid = {
+      speakNativeTts: () => {
+        nativeTtsCalls += 1;
+        setTimeout(() => window.dispatchEvent(new CustomEvent('jarvis-native-tts-end')), 5);
+        return true;
+      },
+      stopNativeTts: () => {},
+      setJsVoiceSpeaking: () => {},
+      unmuteMusicForTts: () => {},
+    };
+    await voiceManager.speak('APK me phone native voice chalegi.');
+    assert.equal(nativeTtsCalls, 1);
+
+    // 5. resetNeuralTtsState() clears cooldown immediately for manual Speak / Save & Test
+    voiceManager.resetNeuralTtsState();
+    assert.equal((voiceManager as any).neuralTtsUnavailableUntil, 0);
+
+    // 6. Verify 1-tap UI recovery switches exist in App.tsx and SettingsModal.tsx
+    const appSrc = fs.readFileSync(path.join(process.cwd(), 'src/App.tsx'), 'utf8');
+    const settingsSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/SettingsModal.tsx'), 'utf8');
+    assert.ok(appSrc.includes('Use Phone Voice'));
+    assert.ok(settingsSrc.includes('Phone / Offline Voice Backup'));
+    assert.ok(settingsSrc.includes('Enable Phone Voice'));
+  } finally {
+    voiceManager.stop();
+    voiceManager.setAllowOfflineDeviceFallback(prevAllowOffline);
+    voiceManager.setSelectedSystemVoiceURI(prevSysVoice);
+    voiceManager.resetNeuralTtsState();
+    (window as any).JarvisAndroid = prevBridge;
+    (window as any).speechSynthesis = prevSpeechSynth;
+    (globalThis as any).SpeechSynthesisUtterance = prevUtterance;
+    globalThis.fetch = prevFetch;
+    Object.defineProperty(navigator, 'onLine', { value: prevOnLine, configurable: true });
+  }
+});
 

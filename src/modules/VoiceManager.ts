@@ -131,11 +131,13 @@ class VoiceManager {
 
   constructor() {
     if (typeof window !== 'undefined') {
-      this.allowOfflineDeviceFallback = false;
-      this.selectedSystemVoiceURI = null;
       try {
-        localStorage.removeItem(ALLOW_OFFLINE_DEVICE_TTS_KEY);
-      } catch {}
+        this.allowOfflineDeviceFallback =
+          localStorage.getItem(ALLOW_OFFLINE_DEVICE_TTS_KEY) === 'true';
+      } catch {
+        this.allowOfflineDeviceFallback = false;
+      }
+      this.selectedSystemVoiceURI = null;
 
       if ('speechSynthesis' in window) {
         this.loadVoices();
@@ -590,7 +592,11 @@ class VoiceManager {
   public setVoiceProfile(id: string) {
     const found = this.getAllProfiles().find((p) => p.id === id);
     if (found) {
+      const profileChanged = this.currentProfile?.id !== found.id;
       this.currentProfile = { ...found };
+      if (profileChanged) {
+        this.neuralTtsUnavailableUntil = 0;
+      }
       if (this.streamingSession && this.streamingSession.active && !this.streamingSession.spokenAny) {
         this.streamingSession.profile = { ...found };
       }
@@ -631,18 +637,21 @@ class VoiceManager {
     };
   }
 
-  public setAllowOfflineDeviceFallback(_allow: boolean) {
-    // Mobile / OS device voice fallback is permanently disabled per user preference.
-    this.allowOfflineDeviceFallback = false;
+  public setAllowOfflineDeviceFallback(allow: boolean) {
+    this.allowOfflineDeviceFallback = Boolean(allow);
     if (typeof window !== 'undefined') {
       try {
-        localStorage.removeItem(ALLOW_OFFLINE_DEVICE_TTS_KEY);
+        if (this.allowOfflineDeviceFallback) {
+          localStorage.setItem(ALLOW_OFFLINE_DEVICE_TTS_KEY, 'true');
+        } else {
+          localStorage.removeItem(ALLOW_OFFLINE_DEVICE_TTS_KEY);
+        }
       } catch {}
     }
   }
 
   public getAllowOfflineDeviceFallback(): boolean {
-    return false;
+    return this.allowOfflineDeviceFallback;
   }
 
   public onVoiceNotice(cb: (notice: string) => void): () => void {
@@ -1100,7 +1109,7 @@ class VoiceManager {
             }
 
             if (classified.type === 'quota' || classified.type === 'auth') {
-              failureCooldownMs = 0;
+              failureCooldownMs = classified.type === 'auth' ? 15_000 : 0;
               endpoints.length = 0;
               break;
             }
@@ -1189,7 +1198,8 @@ class VoiceManager {
                 lastErrorType = classified.type;
                 lastServerMsg = classified.userMessageHi || String(errJson?.error || '');
                 if (classified.type === 'quota' || classified.type === 'auth' || classified.type === 'not_found') {
-                  failureCooldownMs = 0;
+                  failureCooldownMs =
+                    classified.type === 'auth' || classified.type === 'not_found' ? 15_000 : 0;
                   break;
                 }
                 if (!shouldRetryTransientFailure(classified) || attempt === 1 || timedOut || nativeRes.isTimeout) {
@@ -1978,6 +1988,99 @@ class VoiceManager {
    * Speaks a single sentence/utterance through the optimal audio engine pipeline.
    * Enforces 100% male voice preservation for Jarvis so female voice is never played!
    */
+  private async speakWithBrowserSpeechSynthesis(
+    naturalText: string,
+    profile: VoiceProfile,
+    pitch: number,
+    rate: number,
+    volume: number,
+    reqId: number
+  ): Promise<boolean> {
+    if (
+      typeof window === 'undefined' ||
+      !('speechSynthesis' in window) ||
+      typeof SpeechSynthesisUtterance === 'undefined'
+    ) {
+      return false;
+    }
+    if (reqId !== this.speakRequestId) return false;
+
+    const systemVoices = await this.ensureVoicesLoaded(350);
+    if (reqId !== this.speakRequestId) return false;
+
+    const hasDevanagari = /[\u0900-\u097F]/.test(naturalText);
+    const chosenVoice = this.selectOptimalMaleVoice(systemVoices, profile, hasDevanagari);
+    const isFemaleProfile =
+      profile.type === 'friday' ||
+      (profile.type === 'clone' && (profile.clonedData?.pitchHz || 122) > 175);
+
+    const chosenIsHindiCapable =
+      chosenVoice &&
+      (String(chosenVoice.lang || '').toLowerCase().startsWith('hi') ||
+        String(chosenVoice.name || '').toLowerCase().includes('hindi') ||
+        String(chosenVoice.name || '').toLowerCase().includes('हिन्दी'));
+
+    const spokenText =
+      hasDevanagari && !chosenIsHindiCapable
+        ? this.transliterateDevanagariToRoman(naturalText)
+        : naturalText;
+
+    return await new Promise<boolean>((resolve) => {
+      let settled = false;
+      let safetyTimer: ReturnType<typeof setTimeout> | null = null;
+      const finish = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        if (safetyTimer !== null) {
+          clearTimeout(safetyTimer);
+          safetyTimer = null;
+        }
+        if (this.currentUtterance === utt) {
+          this.currentUtterance = null;
+        }
+        resolve(ok);
+      };
+
+      const utt = new SpeechSynthesisUtterance(spokenText);
+      if (chosenVoice) {
+        utt.voice = chosenVoice;
+        utt.lang = chosenVoice.lang || 'hi-IN';
+      } else {
+        utt.lang = hasDevanagari ? 'hi-IN' : 'en-IN';
+      }
+
+      const safeRate = Math.max(0.7, Math.min(1.4, rate || 1.0));
+      let safePitch = Math.max(0.65, Math.min(1.35, pitch || 1.0));
+      if (!isFemaleProfile && chosenVoice && this.isVoiceDefinitivelyFemale(chosenVoice)) {
+        safePitch = Math.min(safePitch, 0.78);
+      } else if (isFemaleProfile) {
+        safePitch = Math.min(1.06, Math.max(0.98, safePitch));
+      }
+
+      utt.pitch = safePitch;
+      utt.rate = safeRate;
+      utt.volume = Math.max(0.2, Math.min(1.0, volume || 1.0));
+      utt.onend = () => finish(true);
+      utt.onerror = () => finish(false);
+
+      this.currentUtterance = utt;
+      const maxDurationMs = Math.max(
+        18000,
+        Math.round((spokenText.length / Math.max(0.5, safeRate)) * 240) + 12000
+      );
+      safetyTimer = setTimeout(() => finish(true), maxDurationMs);
+
+      try {
+        if (window.speechSynthesis.paused) {
+          window.speechSynthesis.resume();
+        }
+        window.speechSynthesis.speak(utt);
+      } catch {
+        finish(false);
+      }
+    });
+  }
+
   private async speakSingleUtterance(
     naturalText: string,
     profile: VoiceProfile,
@@ -2012,11 +2115,6 @@ class VoiceManager {
     const baseRate = styled.rate;
     const baseVolume = Math.max(0.2, Math.min(1.0, override?.volume ?? profile.volume ?? 1.0));
 
-    // Strictly use JARVIS Gemini Neural Voice ONLY (never fall back to mobile/OS/browser robotic TTS)
-    if (Date.now() < this.neuralTtsUnavailableUntil) {
-      this.neuralTtsUnavailableUntil = 0;
-    }
-
     const neuralSuccess = await this.tryNeuralHumanTTS(
       naturalText,
       profile,
@@ -2029,12 +2127,48 @@ class VoiceManager {
       return neuralSuccess;
     }
 
+    // Only fall back to Android Native TTS / Browser SpeechSynthesis when explicitly enabled by user
+    if (this.allowOfflineDeviceFallback) {
+      const normalized = normalizeSpeechText(naturalText);
+      const isFemaleProfile =
+        profile.type === 'friday' ||
+        (profile.type === 'clone' && (profile.clonedData?.pitchHz || 122) > 175);
+      const fallbackLang = /[\u0900-\u097F]/.test(normalized) ? 'hi-IN' : 'en-IN';
+      const nativePitch = isFemaleProfile
+        ? Math.min(1.04, Math.max(0.96, basePitch))
+        : Math.min(0.94, Math.max(0.8, basePitch * 0.92));
+
+      const nativeOk = await this.speakWithAndroidNativeTTS(
+        normalized,
+        this.selectedSystemVoiceURI,
+        fallbackLang,
+        nativePitch,
+        baseRate,
+        currentReqId
+      );
+      if (nativeOk || currentReqId !== this.speakRequestId) {
+        return nativeOk;
+      }
+
+      const browserOk = await this.speakWithBrowserSpeechSynthesis(
+        normalized,
+        profile,
+        basePitch,
+        baseRate,
+        baseVolume,
+        currentReqId
+      );
+      if (browserOk || currentReqId !== this.speakRequestId) {
+        return browserOk;
+      }
+    }
+
     const offlineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
     const notice =
       this.lastEngineNotice ||
       (offlineNow
         ? 'Internet band hone ke kaaran JARVIS Neural Voice abhi play nahi ho payi.'
-        : 'JARVIS Neural Voice abhi uplabdh nahi hai (mobile voice permanently band rakhi gayi hai).');
+        : 'JARVIS Neural Voice abhi uplabdh nahi hai.');
     this.emitVoiceNotice(notice);
     return false;
   }
@@ -2124,6 +2258,7 @@ class VoiceManager {
     const sess = this.streamingSession;
     if (!sess || sess.reqId !== this.speakRequestId) return;
     sess.active = false;
+    sess.profile = this.currentProfile;
     const fullText = resolveFullSpokenText(finalSpokenResponse, finalDisplayText);
 
     try {

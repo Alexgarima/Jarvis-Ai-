@@ -358,10 +358,20 @@ This document distinguishes existing source implementation from verified device 
 - **Speak Button, Local Greeting Fallback & Recovery UX (`src/components/ChatView.tsx`, `src/App.tsx`, `src/modules/AIManager.ts`)**:
   - Cleared neural TTS cooldown cleanly via `voiceManager.resetNeuralTtsState()` when pressing **Speak**, cleared stale voice banners in `App.tsx` on recovery (`lastVoiceBannerRef`), kept deterministic local greetings/persona switches (`"जार्विस, कैसे हो?"`, `"Hello Friday"`) working even when the remote preview URL is auth-gated, and preserved server-only `GEMINI_API_KEY` handling (`Settings > Secrets`) alongside custom remote Server URL configuration in **Settings → Connected Apps**.
 
+### Phase 30: External Google Chrome Login on Android APK
+- **Native Chrome OAuth Launcher (`android/app/src/main/java/com/jarvis/assistant/MainActivity.java`, `android/app/src/main/AndroidManifest.xml`)**:
+  - Added `<package android:name="com.android.chrome" />` (plus Beta/Dev/Canary channels) in `<queries>` for Android 12+ package visibility, exposed `JarvisAndroid.openUrlInChrome(url)` targeting external Google Chrome (`Intent.ACTION_VIEW` + `CATEGORY_BROWSABLE` with default browser fallback), and removed the in-app `WebView` dialog inside `startNativeGoogleOAuth` so login never opens inside an embedded phone WebView.
+- **Chrome OAuth Handshake, Deep-Link Return & Login Controls (`src/modules/AuthManager.ts`, `server.ts`, `src/components/LoginScreen.tsx`)**:
+  - Routed Android APK `signInWithGoogle()` through `openUrlInChrome` -> `/api/auth/google/mobile-login`, added `nativeHttpRequestViaBridge` fallback for `/api/auth/google/mobile-poll`, instant deep-link (`jarvis-oauth-redirect`) & resume (`jarvis-native-resume` / `visibilitychange`) poll triggers, cold-start attempt recovery, fast `SERVER_CONFIG_REQUIRED` detection before launching Chrome, and **Cancel Sign-In** + pre-login **Server URL Setup (APK Chrome Login)** controls on `LoginScreen`.
+
+### Phase 31: Auth-Blocked Backend Honest Guidance, Neural TTS Cooldown & Opt-In Phone Voice Backup
+- **Honest Auth-Gate Backend Guidance (`src/utils/apiOrigin.ts`, `src/components/SettingsModal.tsx`)**:
+  - Updated `classifyApiFailure`, `probeServerHealth`, and Settings Connected Apps guidance so AI Studio's default `ais-pre-...` preview URL (`HTTP 302` `/__cookie_check` Auth Gate) clearly explains that installed APKs require `server.ts` deployed on a public HTTPS endpoint (Cloud Run / Render / Railway / Cloudflare Tunnel) or opt-in Phone Voice Backup.
+- **Automatic Speak Reliability & 1-Tap Phone Voice Recovery (`src/modules/VoiceManager.ts`, `src/App.tsx`, `src/components/SettingsModal.tsx`)**:
+  - Applied a `15s` Neural TTS cooldown on `auth` (`HTTP 302`) and `404` failures (cleared immediately on Speak click, Voice Preview, Save/Test Server URL, or `online` recovery) so multi-sentence automatic speech never stalls hammering a blocked server.
+  - Restored explicit opt-in **Phone / Offline Voice Backup** (`allowOfflineDeviceFallback`, default OFF to avoid silent robotic fallback) in **Settings → Voice**, plus 1-tap **Use Phone Voice** in status banners and **Enable Phone Voice** in **Settings → Connected Apps** so automatic voice playback works immediately via Android native `TextToSpeech` or Browser `SpeechSynthesis` even when the backend is `Auth Blocked` or offline.
+
 ## Validation status
 
 - Updated validation results are recorded from the actual commands executed in this container (`npm test`, `npm run verify:source`, `npm run lint`, `npm run build`, `npx cap sync android`).
 - Real-device verification (Vivo V2065 Android 12 installation, foreground-service lifecycle stability, silent mic ON/OFF earcon check, Accessibility Service, Display over other apps, Default Digital Assistant, YouTube `play_query`, Background Live Voice & Floating Orb ON/OFF behavior, and Jarvis/Friday neural playback inside the APK): **must be verified on the physical Vivo V2065 Android 12 phone after rebuilding and installing the APK**.
-
-
-

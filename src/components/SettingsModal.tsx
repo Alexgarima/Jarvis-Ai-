@@ -2363,14 +2363,30 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       )}
                     </div>
 
-                    {/* Mobile / OS TTS Fallback Permanently Disabled */}
-                    <div className={`border-t pt-4 ${borderSubtle}`}>
-                      <div className={`text-xs font-semibold ${textPrimary}`}>
-                        Mobile / OS Robotic Voice: Disabled
+                    {/* Opt-in Phone / Offline Voice Backup when Neural Server is Auth Blocked or Offline */}
+                    <div className={`border-t pt-4 flex items-center justify-between gap-3 ${borderSubtle}`}>
+                      <div>
+                        <div className={`text-xs font-semibold ${textPrimary}`}>
+                          Phone / Offline Voice Backup
+                        </div>
+                        <p className={`text-[11px] mt-0.5 leading-relaxed ${textMuted}`}>
+                          Default OFF rehta hai taaki online Neural Voice hi chale. Agar Remote Server Auth Blocked (302) ya offline ho, to isko ON karne par phone ki native voice se automatic bolna shuru ho jayega.
+                        </p>
                       </div>
-                      <p className={`text-[11px] mt-0.5 leading-relaxed ${textMuted}`}>
-                        JARVIS ab sirf apni Natural Gemini Neural Voice mein hi bolta hai — mobile ki robotic OS voice beech mein kabhi nahi chalegi.
-                      </p>
+                      {renderSwitch(
+                        Boolean(settings.allowOfflineDeviceVoiceFallback),
+                        () => {
+                          const nextVal = !settings.allowOfflineDeviceVoiceFallback;
+                          soundEffects.play('confirm');
+                          voiceManager.unlockAudio();
+                          voiceManager.setAllowOfflineDeviceFallback(nextVal);
+                          onUpdateSettings({
+                            ...settings,
+                            allowOfflineDeviceVoiceFallback: nextVal,
+                          });
+                        },
+                        'Toggle Phone Voice Backup'
+                      )}
                     </div>
                   </div>
                 )}
@@ -3160,6 +3176,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         try {
                           (window as any).JarvisAndroid?.setLiveApiOrigin?.(cleaned);
                         } catch {}
+                        voiceManager.resetNeuralTtsState();
                         void runServerHealthProbe(cleaned);
                       }}
                       className="min-h-[36px] px-3.5 rounded-xl bg-[#10a37f] text-white text-xs font-medium cursor-pointer"
@@ -3170,6 +3187,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       type="button"
                       onClick={() => {
                         soundEffects.play('click');
+                        voiceManager.resetNeuralTtsState();
                         void runServerHealthProbe();
                       }}
                       className={`min-h-[36px] px-3 rounded-xl border text-xs font-medium cursor-pointer ${borderSubtle} ${textSecondary} ${rowHover}`}
@@ -3187,6 +3205,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         try {
                           (window as any).JarvisAndroid?.setLiveApiOrigin?.(def);
                         } catch {}
+                        voiceManager.resetNeuralTtsState();
                         void runServerHealthProbe(def);
                       }}
                       className={`min-h-[36px] px-3 rounded-xl border text-xs font-medium cursor-pointer ${borderSubtle} ${textMuted} ${rowHover}`}
@@ -3194,8 +3213,42 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       Reset Default
                     </button>
                   </div>
+                  {serverProbe && !serverProbe.ok && !settings.allowOfflineDeviceVoiceFallback && (
+                    <div
+                      className={`rounded-xl border p-3 flex items-center justify-between gap-3 ${
+                        isDark
+                          ? 'border-amber-500/30 bg-amber-500/10 text-amber-200'
+                          : 'border-amber-300 bg-amber-50 text-amber-900'
+                      }`}
+                    >
+                      <div className="text-[11px] leading-relaxed">
+                        Server {serverProbe.errorType === 'auth' ? 'Auth Blocked' : 'unreachable'} hai, isliye Neural Voice abhi play nahi ho paa rahi. Automatic bolne ke liye Phone Voice Backup ON karein:
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEffects.play('confirm');
+                          voiceManager.unlockAudio();
+                          voiceManager.setAllowOfflineDeviceFallback(true);
+                          onUpdateSettings({
+                            ...settings,
+                            allowOfflineDeviceVoiceFallback: true,
+                            autoSpeakEnabled: true,
+                            interactionMode:
+                              settings.interactionMode === 'text_only'
+                                ? 'text_and_voice'
+                                : settings.interactionMode || 'text_and_voice',
+                          });
+                          void voiceManager.speak('Phone Voice Backup ON ho gaya hai.');
+                        }}
+                        className="shrink-0 min-h-[34px] px-3 rounded-lg bg-[#10a37f] text-white text-xs font-medium cursor-pointer"
+                      >
+                        Enable Phone Voice
+                      </button>
+                    </div>
+                  )}
                   <p className={`text-[11px] leading-relaxed ${textMuted}`}>
-                    Note: Phone APK par live Weather (Open-Meteo), Wikipedia Knowledge, aur saare phone commands bina remote server ke bhi chalte hain. Full Gemini AI ke liye AI Studio mein Shared App URL active karein ya apna deployed backend URL yahan daalein.
+                    Note: AI Studio ki default <code className="font-mono">ais-pre-...</code> URL browser cookie auth-gate ke peeche rehti hai (<code className="font-mono">HTTP 302 Auth Blocked</code>), isliye installed APK uspar direct connect nahi kar sakti. Full online Gemini AI + Neural Voice ke liye <code className="font-mono">server.ts</code> ko public Cloud Run / Render / Railway / Cloudflare Tunnel HTTPS URL par host karke yahan save karein — ya offline/local commands ke saath automatic bolne ke liye upar <strong>Phone Voice Backup</strong> ON karein.
                   </p>
                 </div>
               </div>

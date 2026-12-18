@@ -168,7 +168,7 @@ function loadInitialSettings(): JarvisSettings {
       autoSpeakEnabled: effectiveAutoSpeak,
       interactionMode: effectiveMode,
       selectedSystemVoiceURI: null,
-      allowOfflineDeviceVoiceFallback: false,
+      allowOfflineDeviceVoiceFallback: parsed.allowOfflineDeviceVoiceFallback === true,
       permissions: {
         ...defaultPerms,
         ...(parsed.permissions || {}),
@@ -350,7 +350,7 @@ export default function App() {
     voiceManager.setCustomProfiles(next.customVoices || []);
     voiceManager.setVoiceProfile(next.selectedVoiceId || 'jarvis-default');
     voiceManager.setSelectedSystemVoiceURI(null);
-    voiceManager.setAllowOfflineDeviceFallback(false);
+    voiceManager.setAllowOfflineDeviceFallback(Boolean(next.allowOfflineDeviceVoiceFallback));
     voiceManager.setVoiceStyle(next.voiceStyle || 'normal');
     voiceManager.updateVoiceParameters({
       pitch: next.voicePitch,
@@ -2295,10 +2295,35 @@ export default function App() {
           >
             <span className="flex-1 min-w-[180px] font-medium leading-snug">{statusNotice}</span>
             <div className="flex items-center gap-1.5 shrink-0">
-              {/AI Server|Remote AI Backend|Server URL|Authentication|Neural Voice|Auth Gate|404|unreachable|GEMINI_API_KEY|quota|rate limit|credits|billing|AI service/i.test(
+              {/AI Server|Remote AI Backend|Server URL|Authentication|Neural Voice|Auth Gate|auth-gate|404|unreachable|GEMINI_API_KEY|quota|rate limit|credits|billing|AI service/i.test(
                 statusNotice
               ) && (
                 <>
+                  {!settings.allowOfflineDeviceVoiceFallback && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEffects.play('confirm');
+                        voiceManager.unlockAudio();
+                        applySettings({
+                          ...settingsRef.current,
+                          allowOfflineDeviceVoiceFallback: true,
+                          autoSpeakEnabled: true,
+                          interactionMode:
+                            settingsRef.current.interactionMode === 'text_only'
+                              ? 'text_and_voice'
+                              : settingsRef.current.interactionMode || 'text_and_voice',
+                        });
+                        setStatusNotice(null);
+                        void voiceManager.speak(
+                          'Phone Voice Backup ON ho gaya hai. Ab har jawab automatic bolkar sunaya jayega.'
+                        );
+                      }}
+                      className="min-h-[28px] px-2.5 rounded-lg bg-[#10a37f] text-white font-medium cursor-pointer"
+                    >
+                      Use Phone Voice
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {

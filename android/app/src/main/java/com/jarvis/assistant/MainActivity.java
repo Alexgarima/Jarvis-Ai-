@@ -2204,158 +2204,90 @@ public class MainActivity extends BridgeActivity {
             return url != null ? url : "";
         }
 
+        private boolean launchExternalChromeUrl(final String targetUrl) {
+            if (targetUrl == null) return false;
+            final String cleanUrl = targetUrl.trim();
+            final String lower = cleanUrl.toLowerCase(Locale.ROOT);
+            if (!lower.startsWith("https://") && !lower.startsWith("http://")) {
+                return false;
+            }
+            try {
+                final Uri uri = Uri.parse(cleanUrl);
+                final PackageManager pm = getPackageManager();
+                final String[] chromePackages = new String[]{
+                        "com.android.chrome",
+                        "com.chrome.beta",
+                        "com.chrome.dev",
+                        "com.chrome.canary"
+                };
+
+                for (String pkg : chromePackages) {
+                    try {
+                        Intent chromeIntent = new Intent(Intent.ACTION_VIEW, uri);
+                        chromeIntent.addCategory(Intent.CATEGORY_BROWSABLE);
+                        chromeIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        chromeIntent.setPackage(pkg);
+                        if (chromeIntent.resolveActivity(pm) != null) {
+                            startActivity(chromeIntent);
+                            return true;
+                        }
+                    } catch (Throwable ignored) {}
+                }
+
+                // Fallback to system default external browser if Chrome is unavailable
+                Intent fallbackIntent = new Intent(Intent.ACTION_VIEW, uri);
+                fallbackIntent.addCategory(Intent.CATEGORY_BROWSABLE);
+                fallbackIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                if (fallbackIntent.resolveActivity(pm) != null) {
+                    startActivity(fallbackIntent);
+                    return true;
+                }
+            } catch (Throwable ignored) {}
+            return false;
+        }
+
+        @JavascriptInterface
+        public boolean openUrlInChrome(final String targetUrl) {
+            if (targetUrl == null || targetUrl.trim().isEmpty()) {
+                return false;
+            }
+            final String cleanUrl = targetUrl.trim();
+            final String lower = cleanUrl.toLowerCase(Locale.ROOT);
+            if (!lower.startsWith("https://") && !lower.startsWith("http://")) {
+                return false;
+            }
+            runOnUiThread(() -> {
+                try {
+                    if (activeOAuthDialog != null && activeOAuthDialog.isShowing()) {
+                        activeOAuthDialog.dismiss();
+                        activeOAuthDialog = null;
+                    }
+                } catch (Exception ignored) {}
+                boolean launched = launchExternalChromeUrl(cleanUrl);
+                if (!launched) {
+                    dispatchOAuthRedirectToWebView(null, "Google Chrome or external browser could not be opened on this device.");
+                }
+            });
+            return true;
+        }
+
         @JavascriptInterface
         public void startNativeGoogleOAuth(final String authUrl, final String callbackPrefix) {
             if (authUrl == null || authUrl.trim().isEmpty() || !authUrl.trim().toLowerCase(Locale.ROOT).startsWith("https://")) {
                 dispatchOAuthRedirectToWebView(null, "Invalid or non-HTTPS Google OAuth URL");
                 return;
             }
+            // Always launch Google Chrome externally instead of an in-app WebView dialog
             runOnUiThread(() -> {
                 try {
                     if (activeOAuthDialog != null && activeOAuthDialog.isShowing()) {
                         activeOAuthDialog.dismiss();
+                        activeOAuthDialog = null;
                     }
-
-                    final android.app.Dialog dialog = new android.app.Dialog(
-                            MainActivity.this,
-                            android.R.style.Theme_Black_NoTitleBar_Fullscreen
-                    );
-                    activeOAuthDialog = dialog;
-
-                    android.widget.LinearLayout root = new android.widget.LinearLayout(MainActivity.this);
-                    root.setOrientation(android.widget.LinearLayout.VERTICAL);
-                    root.setBackgroundColor(0xFF030712);
-
-                    // Header bar with title and Cancel button
-                    android.widget.LinearLayout header = new android.widget.LinearLayout(MainActivity.this);
-                    header.setOrientation(android.widget.LinearLayout.HORIZONTAL);
-                    header.setGravity(android.view.Gravity.CENTER_VERTICAL);
-                    header.setBackgroundColor(0xFF0F172A);
-                    int padH = (int) (16 * getResources().getDisplayMetrics().density);
-                    int padV = (int) (12 * getResources().getDisplayMetrics().density);
-                    header.setPadding(padH, padV, padH, padV);
-
-                    android.widget.TextView titleView = new android.widget.TextView(MainActivity.this);
-                    titleView.setText("Google Sign-In (Secure OAuth 2.0)");
-                    titleView.setTextColor(0xFFFFFFFF);
-                    titleView.setTextSize(14f);
-                    android.widget.LinearLayout.LayoutParams titleParams = new android.widget.LinearLayout.LayoutParams(
-                            0,
-                            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
-                            1f
-                    );
-                    header.addView(titleView, titleParams);
-
-                    android.widget.TextView closeBtn = new android.widget.TextView(MainActivity.this);
-                    closeBtn.setText("Cancel");
-                    closeBtn.setTextColor(0xFF38BDF8);
-                    closeBtn.setTextSize(14f);
-                    closeBtn.setOnClickListener(v -> {
-                        try {
-                            dialog.dismiss();
-                        } catch (Exception ignored) {}
-                        dispatchOAuthRedirectToWebView(null, "cancelled");
-                    });
-                    header.addView(closeBtn);
-
-                    root.addView(
-                            header,
-                            new android.widget.LinearLayout.LayoutParams(
-                                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
-                                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
-                            )
-                    );
-
-                    final WebView oauthWebView = new WebView(MainActivity.this);
-                    android.webkit.WebSettings ws = oauthWebView.getSettings();
-                    ws.setJavaScriptEnabled(true);
-                    ws.setDomStorageEnabled(true);
-                    ws.setDatabaseEnabled(true);
-                    ws.setAllowFileAccess(false);
-                    ws.setAllowContentAccess(false);
-                    ws.setJavaScriptCanOpenWindowsAutomatically(true);
-                    // Use standard Android Chrome User-Agent without "; wv" so Google OAuth allows sign-in
-                    ws.setUserAgentString(
-                            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
-                    );
-
-                    android.webkit.CookieManager cookieManager = android.webkit.CookieManager.getInstance();
-                    cookieManager.setAcceptCookie(true);
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                        cookieManager.setAcceptThirdPartyCookies(oauthWebView, true);
-                    }
-
-                    final boolean[] handled = new boolean[]{false};
-                    oauthWebView.setWebViewClient(new android.webkit.WebViewClient() {
-                        private boolean checkAndInterceptUrl(String url) {
-                            if (url == null || handled[0]) return false;
-                            boolean isCallbackPrefix = callbackPrefix != null
-                                    && !callbackPrefix.isEmpty()
-                                    && url.startsWith(callbackPrefix)
-                                    && (url.contains("code=") || url.contains("error=") || url.contains("id_token=") || url.contains("access_token="));
-                            boolean isDeepLink = url.startsWith("jarvis://oauth2redirect")
-                                    || url.startsWith("com.jarvis.assistant://oauth2redirect")
-                                    || url.startsWith("com.googleusercontent.apps.");
-                            if (isCallbackPrefix || isDeepLink) {
-                                handled[0] = true;
-                                try {
-                                    oauthWebView.stopLoading();
-                                } catch (Exception ignored) {}
-                                dispatchOAuthRedirectToWebView(url, null);
-                                return true;
-                            }
-                            if (!url.toLowerCase(Locale.ROOT).startsWith("https://")) {
-                                return true;
-                            }
-                            return false;
-                        }
-
-                        @Override
-                        public boolean shouldOverrideUrlLoading(WebView view, android.webkit.WebResourceRequest request) {
-                            if (request != null && request.getUrl() != null) {
-                                if (checkAndInterceptUrl(request.getUrl().toString())) {
-                                    return true;
-                                }
-                            }
-                            return false;
-                        }
-
-                        @Override
-                        public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                            if (checkAndInterceptUrl(url)) {
-                                return true;
-                            }
-                            return false;
-                        }
-
-                        @Override
-                        public void onPageStarted(WebView view, String url, Bitmap favicon) {
-                            if (checkAndInterceptUrl(url)) {
-                                return;
-                            }
-                            super.onPageStarted(view, url, favicon);
-                        }
-                    });
-
-                    root.addView(
-                            oauthWebView,
-                            new android.widget.LinearLayout.LayoutParams(
-                                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
-                                    0,
-                                    1f
-                            )
-                    );
-
-                    dialog.setContentView(root);
-                    dialog.setOnCancelListener(d -> {
-                        if (!handled[0]) {
-                            dispatchOAuthRedirectToWebView(null, "cancelled");
-                        }
-                    });
-                    dialog.show();
-                    oauthWebView.loadUrl(authUrl);
-                } catch (Exception e) {
-                    dispatchOAuthRedirectToWebView(null, e.getMessage() != null ? e.getMessage() : "OAuth dialog failed");
+                } catch (Exception ignored) {}
+                boolean launched = launchExternalChromeUrl(authUrl.trim());
+                if (!launched) {
+                    dispatchOAuthRedirectToWebView(null, "Google Chrome or external browser could not be opened for OAuth.");
                 }
             });
         }

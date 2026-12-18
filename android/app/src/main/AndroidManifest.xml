@@ -70,6 +70,10 @@
         <package android:name="com.android.bbkclock" />
         <package android:name="com.vivo.clock" />
         <package android:name="moe.shizuku.privileged.api" />
+        <package android:name="com.android.chrome" />
+        <package android:name="com.chrome.beta" />
+        <package android:name="com.chrome.dev" />
+        <package android:name="com.chrome.canary" />
     </queries>
 
     <application

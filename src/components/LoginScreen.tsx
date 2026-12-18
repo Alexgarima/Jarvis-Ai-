@@ -9,12 +9,25 @@ import {
   ScanFace,
   Sun,
   Moon,
+  Server,
+  ChevronDown,
+  ChevronUp,
+  CheckCircle2,
+  X,
 } from 'lucide-react';
 import { User as FirebaseUser } from 'firebase/auth';
 import {
   authManager,
   CustomEmailUser,
+  isAndroidNativeEnvironment,
 } from '../modules/AuthManager';
+import {
+  getDefaultRemoteApiOrigin,
+  getRemoteApiOrigin,
+  probeServerHealth,
+  ServerHealthProbeResult,
+  setCustomApiOrigin,
+} from '../utils/apiOrigin';
 import { soundEffects } from '../modules/SoundEffects';
 import { themeManager } from '../modules/ThemeManager';
 import { JarvisAvatar } from './AIFaceHero';
@@ -37,6 +50,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [rememberedUser] = useState<CustomEmailUser | null>(() =>
     authManager.getRememberedUser()
   );
+  const isAndroidApk = isAndroidNativeEnvironment();
+  const [showServerPanel, setShowServerPanel] = useState(false);
+  const [serverUrlInput, setServerUrlInput] = useState<string>(() => getRemoteApiOrigin());
+  const [serverStatus, setServerStatus] = useState<ServerHealthProbeResult | null>(null);
+  const [probingServer, setProbingServer] = useState(false);
+  const [serverNotice, setServerNotice] = useState<string | null>(null);
 
   useEffect(() => {
     const handleOnline = () => setIsOffline(false);
@@ -48,6 +67,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       window.removeEventListener('offline', handleOffline);
     };
   }, []);
+
+  const runServerProbe = async (overrideOrigin?: string) => {
+    setProbingServer(true);
+    try {
+      const res = await probeServerHealth(overrideOrigin);
+      setServerStatus(res);
+    } finally {
+      setProbingServer(false);
+    }
+  };
 
   const handleBiometricUnlock = async () => {
     soundEffects.play('click');
@@ -80,10 +109,44 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       onLoginSuccess(user);
     } catch (err: any) {
       const msg = String(err?.message || '');
+      if (err?.code === 'SERVER_CONFIG_REQUIRED') {
+        setShowServerPanel(true);
+      }
       setErrorMsg(msg || 'Google OAuth sign-in failed. Please try again.');
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleCancelGoogleSignIn = () => {
+    soundEffects.play('click');
+    authManager.cancelPendingGoogleSignIn('Google sign-in cancel kar diya gaya.');
+  };
+
+  const handleSaveServerUrl = () => {
+    soundEffects.play('click');
+    const cleaned = serverUrlInput.trim().replace(/\/+$/, '');
+    if (!/^https?:\/\//i.test(cleaned)) {
+      setServerNotice('Valid URL daalein jo https:// ya http:// se shuru ho.');
+      return;
+    }
+    try {
+      const parsed = new URL(cleaned);
+      if (!parsed.hostname) {
+        setServerNotice('Valid server hostname daalein.');
+        return;
+      }
+    } catch {
+      setServerNotice('Server URL ka format sahi nahi hai.');
+      return;
+    }
+    setServerNotice(
+      /^http:\/\//i.test(cleaned)
+        ? 'Note: Android APK mein plain http:// block ho sakta hai — HTTPS URL preferred hai.'
+        : null
+    );
+    setCustomApiOrigin(cleaned);
+    void runServerProbe(cleaned);
   };
 
   return (
@@ -273,17 +336,38 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 </svg>
                 <span>
                   {loading
-                    ? 'Signing in...'
+                    ? isAndroidApk
+                      ? 'Waiting for Chrome Sign-In...'
+                      : 'Signing in...'
+                    : isAndroidApk
+                    ? 'Continue with Google in Chrome'
                     : 'Continue with Google'}
                 </span>
               </button>
+
+              {loading && (
+                <button
+                  type="button"
+                  onClick={handleCancelGoogleSignIn}
+                  className={`w-full min-h-[38px] flex items-center justify-center gap-1.5 rounded-xl border text-xs font-medium cursor-pointer transition-colors ${
+                    isDark
+                      ? 'border-white/10 text-zinc-300 hover:bg-white/5'
+                      : 'border-zinc-200 text-zinc-700 hover:bg-zinc-100'
+                  }`}
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Cancel Sign-In</span>
+                </button>
+              )}
 
               <p
                 className={`text-[11px] text-center leading-relaxed ${
                   isDark ? 'text-zinc-400' : 'text-zinc-500'
                 }`}
               >
-                Uses official Google OAuth 2.0. JARVIS never sees or stores your Google password.
+                {isAndroidApk
+                  ? 'Google Chrome mein secure OAuth 2.0 login khulega aur verify hote hi wapas JARVIS mein return hoga.'
+                  : 'Uses official Google OAuth 2.0. JARVIS never sees or stores your Google password.'}
               </p>
             </div>
           ) : (
@@ -313,6 +397,104 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 <Mail className="w-4 h-4" />
                 <span>Use Google Sign-In</span>
               </button>
+            </div>
+          )}
+
+          {isAndroidApk && (
+            <div
+              className={`rounded-xl border ${
+                isDark ? 'border-white/10 bg-[#212121]/70' : 'border-zinc-200 bg-zinc-50'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  soundEffects.play('click');
+                  const next = !showServerPanel;
+                  setShowServerPanel(next);
+                  if (next && !serverStatus) {
+                    void runServerProbe();
+                  }
+                }}
+                className={`w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-medium cursor-pointer ${
+                  isDark ? 'text-zinc-300' : 'text-zinc-700'
+                }`}
+              >
+                <span className="flex items-center gap-2">
+                  <Server className="w-3.5 h-3.5 text-[#10a37f]" />
+                  <span>Server URL Setup (APK Chrome Login)</span>
+                </span>
+                {showServerPanel ? (
+                  <ChevronUp className="w-3.5 h-3.5 opacity-70" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5 opacity-70" />
+                )}
+              </button>
+
+              {showServerPanel && (
+                <div className="px-3.5 pb-3.5 pt-1 space-y-2.5 border-t border-white/10">
+                  <input
+                    type="url"
+                    value={serverUrlInput}
+                    onChange={(e) => {
+                      setServerUrlInput(e.target.value);
+                      if (serverNotice) setServerNotice(null);
+                    }}
+                    placeholder={getDefaultRemoteApiOrigin()}
+                    className={`w-full min-h-[38px] px-3 rounded-lg border text-xs outline-none ${
+                      isDark
+                        ? 'bg-[#171717] border-white/10 text-zinc-100 placeholder-zinc-500'
+                        : 'bg-white border-zinc-300 text-zinc-900 placeholder-zinc-400'
+                    }`}
+                  />
+                  {serverNotice && (
+                    <p className="text-[11px] text-amber-400 leading-relaxed">{serverNotice}</p>
+                  )}
+                  {serverStatus && (
+                    <div
+                      className={`text-[11px] flex items-start gap-1.5 leading-relaxed ${
+                        serverStatus.ok ? 'text-emerald-400' : 'text-rose-400'
+                      }`}
+                    >
+                      {serverStatus.ok ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      ) : (
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      )}
+                      <span>{serverStatus.reason}</span>
+                    </div>
+                  )}
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={handleSaveServerUrl}
+                      disabled={probingServer}
+                      className="min-h-[34px] px-3 rounded-lg bg-[#10a37f] text-white text-xs font-medium cursor-pointer disabled:opacity-50"
+                    >
+                      {probingServer ? 'Checking...' : 'Save & Test'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEffects.play('click');
+                        const def = getDefaultRemoteApiOrigin();
+                        setServerNotice(null);
+                        setCustomApiOrigin(null);
+                        setServerUrlInput(def);
+                        void runServerProbe(def);
+                      }}
+                      disabled={probingServer}
+                      className={`min-h-[34px] px-3 rounded-lg border text-xs font-medium cursor-pointer ${
+                        isDark
+                          ? 'border-white/10 text-zinc-300 hover:bg-white/5'
+                          : 'border-zinc-300 text-zinc-700 hover:bg-zinc-100'
+                      }`}
+                    >
+                      Reset Default
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

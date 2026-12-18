@@ -14,7 +14,13 @@ import { doc, setDoc, collection } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { auth, getDb, googleProvider, isFirestoreConfigured } from '../firebase';
 import { handleFirestoreError, OperationType } from '../firebaseErrors';
-import { resolveApiUrl } from '../utils/apiOrigin';
+import {
+  classifyApiFailure,
+  isAuthGateUrlOrBody,
+  nativeHttpRequestViaBridge,
+  probeServerHealth,
+  resolveApiUrl,
+} from '../utils/apiOrigin';
 
 export interface UserProfileData {
   uid: string;
@@ -43,15 +49,20 @@ const SESSION_STORAGE_KEY = 'jarvis_auth_session_v2';
 const LEGACY_EMAIL_KEY = 'jarvis_email_profile';
 const GMAIL_OAUTH_TOKEN_KEY = 'jarvis_gmail_oauth_token_v1';
 const PENDING_OAUTH_SESSION_KEY = 'jarvis_pending_google_oauth_session';
+const PENDING_BROWSER_OAUTH_ATTEMPT_KEY = 'jarvis_pending_browser_oauth_attempt_v1';
 
 function getApiUrl(path: string): string {
   return resolveApiUrl(path);
 }
 
-function isAndroidNativeEnvironment(): boolean {
+export function isAndroidNativeEnvironment(): boolean {
   if (typeof window === 'undefined') return false;
   const w = window as any;
-  if (w.JarvisAndroid && typeof w.JarvisAndroid.startNativeGoogleOAuth === 'function') {
+  if (
+    w.JarvisAndroid &&
+    (typeof w.JarvisAndroid.openUrlInChrome === 'function' ||
+      typeof w.JarvisAndroid.startNativeGoogleOAuth === 'function')
+  ) {
     return true;
   }
   const proto = window.location.protocol;
@@ -169,16 +180,169 @@ class AuthManager {
     });
   }
 
+  private activeBrowserOAuthCancel: ((reason?: string) => void) | null = null;
+
+  public cancelPendingGoogleSignIn(reason: string = 'Google sign-in cancel kar diya gaya.'): void {
+    try {
+      localStorage.removeItem(PENDING_BROWSER_OAUTH_ATTEMPT_KEY);
+      localStorage.removeItem(PENDING_OAUTH_SESSION_KEY);
+    } catch {}
+    if (this.activeBrowserOAuthCancel) {
+      const cancelFn = this.activeBrowserOAuthCancel;
+      this.activeBrowserOAuthCancel = null;
+      cancelFn(reason);
+    }
+  }
+
+  private async fetchOAuthPollPayload(
+    pollUrl: string
+  ): Promise<{
+    kind: 'pending' | 'completed' | 'error' | 'server_config_error' | 'transient';
+    idToken?: string;
+    accessToken?: string;
+    error?: string;
+    serverReason?: string;
+  }> {
+    try {
+      const res = await fetch(pollUrl, { cache: 'no-store' });
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      const redirectedToAuth = Boolean(res.redirected && isAuthGateUrlOrBody(res.url || ''));
+      if (redirectedToAuth || res.status === 401 || res.status === 403 || res.status === 404 || !ct.includes('application/json')) {
+        let bodyText = '';
+        if (ct.includes('text/html')) {
+          bodyText = await res.text().catch(() => '');
+        }
+        const isAuth = redirectedToAuth || res.status === 401 || res.status === 403 || isAuthGateUrlOrBody(res.url || '', bodyText);
+        const classified = classifyApiFailure({
+          status: res.status || (isAuth ? 403 : 404),
+          redirectedToAuth: isAuth,
+          nonJsonResponse: !ct.includes('application/json'),
+        });
+        return { kind: 'server_config_error', serverReason: classified.userMessageHi };
+      }
+      if (!res.ok) return { kind: 'transient' };
+      const data: any = await res.json();
+      if (data?.status === 'completed' && (data.idToken || data.accessToken)) {
+        return { kind: 'completed', idToken: data.idToken, accessToken: data.accessToken };
+      }
+      if (data?.status === 'error') {
+        return { kind: 'error', error: data.error || 'Google OAuth failed in Chrome.' };
+      }
+      return { kind: 'pending' };
+    } catch {
+      if (/^https?:\/\//i.test(pollUrl)) {
+        const nativeRes = await nativeHttpRequestViaBridge(pollUrl, { method: 'GET', timeoutMs: 7500 }).catch(
+          () => null
+        );
+        if (nativeRes?.handled) {
+          const nativeCt = nativeRes.contentType.toLowerCase();
+          const isAuthGate =
+            nativeRes.redirectedToAuth ||
+            isAuthGateUrlOrBody(nativeRes.location || '', nativeRes.body || '');
+          if (isAuthGate || nativeRes.status === 401 || nativeRes.status === 403 || nativeRes.status === 404 || nativeRes.cleartextBlocked) {
+            const classified = classifyApiFailure({
+              status: nativeRes.status || (isAuthGate ? 403 : 404),
+              redirectedToAuth: isAuthGate,
+              cleartextBlocked: nativeRes.cleartextBlocked,
+            });
+            return { kind: 'server_config_error', serverReason: classified.userMessageHi };
+          }
+          if (nativeRes.ok && nativeCt.includes('application/json')) {
+            try {
+              const data: any = JSON.parse(nativeRes.body || '{}');
+              if (data?.status === 'completed' && (data.idToken || data.accessToken)) {
+                return { kind: 'completed', idToken: data.idToken, accessToken: data.accessToken };
+              }
+              if (data?.status === 'error') {
+                return { kind: 'error', error: data.error || 'Google OAuth failed in Chrome.' };
+              }
+              return { kind: 'pending' };
+            } catch {}
+          }
+        }
+      }
+      return { kind: 'transient' };
+    }
+  }
+
+  private async completeFirebaseSignInWithTokens(tokens: {
+    idToken?: string;
+    accessToken?: string;
+  }): Promise<FirebaseUser> {
+    if (tokens.accessToken) {
+      this.setGmailAccessToken(tokens.accessToken);
+    }
+
+    const credential = GoogleAuthProvider.credential(
+      tokens.idToken || null,
+      tokens.accessToken || null
+    );
+    const userCredential = await signInWithCredential(auth, credential);
+
+    this.currentUser = userCredential.user;
+    this.persistSessionFromFirebaseUser(userCredential.user);
+    await this.syncUserProfile(userCredential.user);
+    this.notifyListeners();
+    return userCredential.user;
+  }
+
   private async checkPendingAndroidDeepLinkRedirect() {
     if (typeof window === 'undefined') return;
     try {
       const w = window as any;
-      if (w.JarvisAndroid && typeof w.JarvisAndroid.consumePendingOAuthRedirect === 'function') {
-        const pendingUrl = String(w.JarvisAndroid.consumePendingOAuthRedirect() || '').trim();
-        const savedSessionId = localStorage.getItem(PENDING_OAUTH_SESSION_KEY);
-        if (pendingUrl && savedSessionId) {
-          localStorage.removeItem(PENDING_OAUTH_SESSION_KEY);
-          await this.exchangeGoogleOAuthRedirect(pendingUrl, savedSessionId);
+      const pendingUrl =
+        w.JarvisAndroid && typeof w.JarvisAndroid.consumePendingOAuthRedirect === 'function'
+          ? String(w.JarvisAndroid.consumePendingOAuthRedirect() || '').trim()
+          : '';
+      const savedSessionId = localStorage.getItem(PENDING_OAUTH_SESSION_KEY);
+      if (pendingUrl && savedSessionId && pendingUrl.includes('code=')) {
+        localStorage.removeItem(PENDING_OAUTH_SESSION_KEY);
+        await this.exchangeGoogleOAuthRedirect(pendingUrl, savedSessionId);
+        return;
+      }
+
+      let coldStartAttemptId = '';
+      if (pendingUrl) {
+        try {
+          const parsed = new URL(pendingUrl);
+          if (parsed.searchParams.get('error')) {
+            localStorage.removeItem(PENDING_BROWSER_OAUTH_ATTEMPT_KEY);
+            return;
+          }
+          const urlAttemptId = parsed.searchParams.get('attemptId');
+          if (urlAttemptId) coldStartAttemptId = urlAttemptId;
+        } catch {}
+      }
+
+      if (!coldStartAttemptId) {
+        try {
+          const rawSavedAttempt = localStorage.getItem(PENDING_BROWSER_OAUTH_ATTEMPT_KEY);
+          if (rawSavedAttempt) {
+            const parsedSaved = JSON.parse(rawSavedAttempt);
+            if (
+              parsedSaved?.attemptId &&
+              typeof parsedSaved.createdAt === 'number' &&
+              Date.now() - parsedSaved.createdAt < 3 * 60 * 1000
+            ) {
+              coldStartAttemptId = String(parsedSaved.attemptId);
+            } else {
+              localStorage.removeItem(PENDING_BROWSER_OAUTH_ATTEMPT_KEY);
+            }
+          }
+        } catch {}
+      }
+
+      if (coldStartAttemptId) {
+        const pollUrl = getApiUrl(`/api/auth/google/mobile-poll?attemptId=${encodeURIComponent(coldStartAttemptId)}`);
+        const outcome = await this.fetchOAuthPollPayload(pollUrl);
+        if (outcome.kind === 'completed') {
+          localStorage.removeItem(PENDING_BROWSER_OAUTH_ATTEMPT_KEY);
+          await this.completeFirebaseSignInWithTokens({
+            idToken: outcome.idToken,
+            accessToken: outcome.accessToken,
+          });
+        } else if (outcome.kind === 'error') {
+          localStorage.removeItem(PENDING_BROWSER_OAUTH_ATTEMPT_KEY);
         }
       }
     } catch (e) {
@@ -364,97 +528,55 @@ class AuthManager {
     return { apiKey, authDomain, oAuthClientId };
   }
 
-  /**
-   * Real Android-Compatible Google OAuth 2.0 Flow using Firebase Identity Toolkit
-   * (`accounts:createAuthUri` -> Android OAuth WebView / Deep-Link Callback -> `accounts:signInWithIdp` -> `signInWithCredential`).
-   */
   private async signInWithGoogleAndroidOAuth(): Promise<FirebaseUser> {
-    const { apiKey, authDomain } = this.validateGoogleOAuthConfiguration();
-    const continueUri = `https://${authDomain}/__/auth/handler`;
-
-    // 1. Create real Google OAuth 2.0 authorization URI via Firebase Identity Toolkit
-    const createUriRes = await fetch(
-      `https://identitytoolkit.googleapis.com/v1/accounts:createAuthUri?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          providerId: 'google.com',
-          continueUri,
-          authFlowType: 'CODE_FLOW',
-          oauthScope: 'openid email profile https://www.googleapis.com/auth/gmail.readonly',
-        }),
-      }
-    );
-
-    const createUriData: any = await createUriRes.json().catch(() => ({}));
-    if (!createUriRes.ok || !createUriData?.authUri || !createUriData?.sessionId) {
-      const errMsg = createUriData?.error?.message || 'Failed to initialize Google OAuth session.';
-      if (errMsg.includes('OPERATION_NOT_ALLOWED')) {
-        throw new Error(
-          'Missing Google OAuth Configuration: Google Sign-In provider is disabled in Firebase Console. Enable it under Firebase Console -> Authentication -> Sign-in method -> Google.'
-        );
-      }
-      throw new Error(`Google OAuth initialization failed: ${errMsg}`);
-    }
-
-    const authUri: string = createUriData.authUri;
-    const sessionId: string = createUriData.sessionId;
-
-    try {
-      localStorage.setItem(PENDING_OAUTH_SESSION_KEY, sessionId);
-    } catch {}
-
-    const w = window as any;
-    if (!w.JarvisAndroid || typeof w.JarvisAndroid.startNativeGoogleOAuth !== 'function') {
-      return await this.signInWithGoogleExternalBrowserHandshake();
-    }
-
-    // 2. Open native Android Google OAuth Dialog & await intercepted redirect URL
-    const callbackUrl = await new Promise<string>((resolve, reject) => {
-      let settled = false;
-      const cleanup = () => {
-        window.removeEventListener('jarvis-oauth-redirect', onRedirect as EventListener);
-      };
-
-      const onRedirect = (event: Event) => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        const detail = (event as CustomEvent)?.detail || {};
-        if (detail.error) {
-          if (detail.error === 'cancelled') {
-            reject(new Error('Google sign-in was cancelled before completion.'));
-          } else {
-            reject(new Error(String(detail.error)));
-          }
-          return;
-        }
-        if (detail.callbackUrl) {
-          resolve(String(detail.callbackUrl));
-        } else {
-          reject(new Error('Google OAuth did not return a valid callback URL.'));
-        }
-      };
-
-      window.addEventListener('jarvis-oauth-redirect', onRedirect as EventListener);
-      w.JarvisAndroid.startNativeGoogleOAuth(authUri, continueUri);
-    });
-
-    try {
-      localStorage.removeItem(PENDING_OAUTH_SESSION_KEY);
-    } catch {}
-
-    return await this.exchangeGoogleOAuthRedirect(callbackUrl, sessionId);
+    // Always open external Google Chrome on Android instead of an in-app WebView dialog
+    return await this.signInWithGoogleExternalBrowserHandshake();
   }
 
   private async signInWithGoogleExternalBrowserHandshake(): Promise<FirebaseUser> {
+    // On Android APK or remote backend mode, verify server reachability before launching Chrome
+    if (isAndroidNativeEnvironment()) {
+      const probe = await probeServerHealth().catch(() => null);
+      if (probe && !probe.ok && (probe.errorType === 'not_found' || probe.errorType === 'auth')) {
+        const cfgErr: any = new Error(probe.reason);
+        cfgErr.code = 'SERVER_CONFIG_REQUIRED';
+        throw cfgErr;
+      }
+    }
+
     const attemptId = `oauth_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
     const loginUrl = getApiUrl(`/api/auth/google/mobile-login?attemptId=${encodeURIComponent(attemptId)}`);
     const pollUrl = getApiUrl(`/api/auth/google/mobile-poll?attemptId=${encodeURIComponent(attemptId)}`);
 
-    // Trigger external browser / popup via anchor click so Capacitor BridgeWebViewClient or web iframe launches cleanly
-    if (typeof document !== 'undefined') {
+    try {
+      localStorage.setItem(
+        PENDING_BROWSER_OAUTH_ATTEMPT_KEY,
+        JSON.stringify({ attemptId, createdAt: Date.now() })
+      );
+    } catch {}
+
+    // Prefer native Android Chrome launch on APK so login never opens inside an in-app WebView
+    const w = typeof window !== 'undefined' ? (window as any) : undefined;
+    if (w?.JarvisAndroid && typeof w.JarvisAndroid.openUrlInChrome === 'function') {
+      const started = Boolean(w.JarvisAndroid.openUrlInChrome(loginUrl));
+      if (!started) {
+        try {
+          localStorage.removeItem(PENDING_BROWSER_OAUTH_ATTEMPT_KEY);
+        } catch {}
+        throw new Error('Google Chrome open nahi ho paaya. Kripya Chrome browser install/enable karein.');
+      }
+    } else if (typeof window !== 'undefined' && typeof window.open === 'function') {
+      const popupWin = window.open(loginUrl, '_blank', 'noopener,noreferrer');
+      if (!popupWin && typeof document !== 'undefined') {
+        const a = document.createElement('a');
+        a.href = loginUrl;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+      }
+    } else if (typeof document !== 'undefined') {
       const a = document.createElement('a');
       a.href = loginUrl;
       a.target = '_blank';
@@ -468,10 +590,68 @@ class AuthManager {
       let settled = false;
       let attempts = 0;
       const maxAttempts = 120; // 3 minutes timeout
+      let pollingInFlight = false;
 
       const cleanup = () => {
+        if (this.activeBrowserOAuthCancel === cancelFromOutside) {
+          this.activeBrowserOAuthCancel = null;
+        }
+        clearInterval(interval);
         if (typeof window !== 'undefined') {
           window.removeEventListener('message', onPostMessage);
+          window.removeEventListener('jarvis-oauth-redirect', onDeepLinkRedirect as EventListener);
+          window.removeEventListener('jarvis-native-resume', onResumePoll);
+        }
+        if (typeof document !== 'undefined') {
+          document.removeEventListener('visibilitychange', onVisibilityChange);
+        }
+      };
+
+      const finishResolve = (val: { idToken?: string; accessToken?: string }) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        try {
+          localStorage.removeItem(PENDING_BROWSER_OAUTH_ATTEMPT_KEY);
+        } catch {}
+        resolve(val);
+      };
+
+      const finishReject = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        try {
+          localStorage.removeItem(PENDING_BROWSER_OAUTH_ATTEMPT_KEY);
+        } catch {}
+        reject(err);
+      };
+
+      const cancelFromOutside = (reason?: string) => {
+        finishReject(new Error(reason || 'Google sign-in cancel kar diya gaya.'));
+      };
+      this.activeBrowserOAuthCancel = cancelFromOutside;
+
+      const pollOnce = async () => {
+        if (settled || pollingInFlight) return;
+        pollingInFlight = true;
+        try {
+          const outcome = await this.fetchOAuthPollPayload(pollUrl);
+          if (settled) return;
+          if (outcome.kind === 'completed') {
+            finishResolve({ idToken: outcome.idToken, accessToken: outcome.accessToken });
+          } else if (outcome.kind === 'error') {
+            finishReject(new Error(outcome.error || 'Google OAuth failed in Chrome.'));
+          } else if (outcome.kind === 'server_config_error') {
+            const cfgErr: any = new Error(
+              outcome.serverReason ||
+                'Backend server OAuth handshake ke liye reachable nahi hai. Settings / Server URL verify karein.'
+            );
+            cfgErr.code = 'SERVER_CONFIG_REQUIRED';
+            finishReject(cfgErr);
+          }
+        } finally {
+          pollingInFlight = false;
         }
       };
 
@@ -485,63 +665,75 @@ class AuthManager {
           msg.attemptId === attemptId &&
           (msg.idToken || msg.accessToken)
         ) {
-          settled = true;
-          clearInterval(interval);
-          cleanup();
-          resolve({ idToken: msg.idToken, accessToken: msg.accessToken });
+          finishResolve({ idToken: msg.idToken, accessToken: msg.accessToken });
+        }
+      };
+
+      const onDeepLinkRedirect = (event: Event) => {
+        if (settled) return;
+        const detail = (event as CustomEvent)?.detail || {};
+        if (detail.error) {
+          const msg =
+            detail.error === 'cancelled'
+              ? 'Google sign-in Chrome mein cancel kar diya gaya.'
+              : String(detail.error);
+          finishReject(new Error(msg));
+          return;
+        }
+        const cbUrl = String(detail.callbackUrl || '').trim();
+        if (cbUrl) {
+          try {
+            const parsed = new URL(cbUrl);
+            const oauthErr = parsed.searchParams.get('error');
+            if (oauthErr) {
+              const errMsg =
+                oauthErr === 'cancelled' || oauthErr === 'access_denied'
+                  ? 'Google sign-in Chrome mein cancel kar diya gaya.'
+                  : parsed.searchParams.get('error_description') || oauthErr;
+              finishReject(new Error(errMsg));
+              return;
+            }
+          } catch {}
+        }
+        void pollOnce();
+        setTimeout(() => {
+          if (!settled) void pollOnce();
+        }, 450);
+      };
+
+      const onResumePoll = () => {
+        if (!settled) void pollOnce();
+      };
+
+      const onVisibilityChange = () => {
+        if (!settled && document.visibilityState === 'visible') {
+          void pollOnce();
         }
       };
 
       if (typeof window !== 'undefined') {
         window.addEventListener('message', onPostMessage);
+        window.addEventListener('jarvis-oauth-redirect', onDeepLinkRedirect as EventListener);
+        window.addEventListener('jarvis-native-resume', onResumePoll);
+      }
+      if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', onVisibilityChange);
       }
 
-      const interval = setInterval(async () => {
+      const interval = setInterval(() => {
         if (settled) return;
         attempts += 1;
         if (attempts > maxAttempts) {
-          settled = true;
-          clearInterval(interval);
-          cleanup();
-          reject(new Error('Google sign-in timed out waiting for browser authorization. Please try again.'));
+          finishReject(
+            new Error('Google sign-in timed out waiting for Chrome authorization. Please try again.')
+          );
           return;
         }
-        try {
-          const res = await fetch(pollUrl);
-          if (!res.ok) return;
-          const data: any = await res.json();
-          if (data?.status === 'completed' && (data.idToken || data.accessToken)) {
-            settled = true;
-            clearInterval(interval);
-            cleanup();
-            resolve({ idToken: data.idToken, accessToken: data.accessToken });
-          } else if (data?.status === 'error') {
-            settled = true;
-            clearInterval(interval);
-            cleanup();
-            reject(new Error(data.error || 'Google OAuth failed in browser.'));
-          }
-        } catch {
-          // Ignore transient network errors while app is in background
-        }
+        void pollOnce();
       }, 1500);
     });
 
-    if (tokens.accessToken) {
-      this.setGmailAccessToken(tokens.accessToken);
-    }
-
-    const credential = GoogleAuthProvider.credential(
-      tokens.idToken || null,
-      tokens.accessToken || null
-    );
-    const userCredential = await signInWithCredential(auth, credential);
-
-    this.currentUser = userCredential.user;
-    this.persistSessionFromFirebaseUser(userCredential.user);
-    await this.syncUserProfile(userCredential.user);
-    this.notifyListeners();
-    return userCredential.user;
+    return await this.completeFirebaseSignInWithTokens(tokens);
   }
 
   private async exchangeGoogleOAuthRedirect(callbackUrl: string, sessionId: string): Promise<FirebaseUser> {
@@ -628,9 +820,9 @@ class AuthManager {
     // Validate required Google OAuth config first
     this.validateGoogleOAuthConfiguration();
 
-    // On Android APK / Capacitor WebView, use the real Android Google OAuth flow with redirect interception
+    // On Android APK / Capacitor WebView, open Google Chrome externally instead of in-app WebView
     if (isAndroidNativeEnvironment()) {
-      return await this.signInWithGoogleAndroidOAuth();
+      return await this.signInWithGoogleExternalBrowserHandshake();
     }
 
     // On standard Web browser, use Firebase Google OAuth popup with automatic GIS / browser handshake fallback
