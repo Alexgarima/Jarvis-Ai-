@@ -24,6 +24,7 @@ import {
 import {
   getDefaultRemoteApiOrigin,
   getRemoteApiOrigin,
+  hasCustomApiOriginOverride,
   probeServerHealth,
   ServerHealthProbeResult,
   setCustomApiOrigin,
@@ -471,7 +472,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   soundEffects.play('click');
                   const next = !showServerPanel;
                   setShowServerPanel(next);
-                  if (next && !serverStatus) {
+                  if (next && !serverStatus && hasCustomApiOriginOverride()) {
                     void runServerProbe();
                   }
                 }}
@@ -512,7 +513,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   {serverStatus && (
                     <div
                       className={`text-[11px] flex items-start gap-1.5 leading-relaxed ${
-                        serverStatus.ok ? 'text-emerald-400' : 'text-rose-400'
+                        serverStatus.ok
+                          ? 'text-emerald-400'
+                          : !hasCustomApiOriginOverride() && (serverStatus.errorType === 'auth' || serverStatus.errorType === 'not_found')
+                          ? 'text-zinc-400'
+                          : 'text-rose-400'
                       }`}
                     >
                       {serverStatus.ok ? (
@@ -520,7 +525,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       ) : (
                         <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                       )}
-                      <span>{serverStatus.reason}</span>
+                      <span>
+                        {!serverStatus.ok && !hasCustomApiOriginOverride() && (serverStatus.errorType === 'auth' || serverStatus.errorType === 'not_found')
+                          ? 'Default preview link ki zaroorat nahi hai — upar "Start JARVIS (Bina Website Link ke)" button se app bina website ke turant chalegi.'
+                          : serverStatus.reason}
+                      </span>
                     </div>
                   )}
                   <div className="flex flex-wrap gap-2">

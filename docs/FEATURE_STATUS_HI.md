@@ -398,6 +398,12 @@ This document distinguishes existing source implementation from verified device 
 - **Offline HTML5 Canvas Photo Editor Studio (`src/utils/photoEditorEngine.ts`, `src/components/PhotoEditorModal.tsx`, `src/App.tsx`, `src/components/GalleryModal.tsx`, `src/components/TopSettingsMenu.tsx`, `android/app/src/main/java/com/jarvis/assistant/MainActivity.java`)**:
   - Built a 100% local Canvas Photo Editor with Filter Presets (`Original`, `Vivid HD`, `Noir B&W`, `Vintage`, `Cool Blue`, `Golden Sun`, `Dramatic`, `Matte Fade`), Auto Enhance, Adjustment Sliders (`Brightness`, `Contrast`, `Saturation`, `Warmth`, `Vignette`, `Blur`), Aspect Crops (`Free`, `1:1`, `4:5`, `16:9`, `9:16`), Rotate/Flip, Freehand Brush & Text Stickers, Undo/Reset, Hold-to-Compare Before/After, Hinglish natural-language edit commands (`parseNaturalPhotoEditCommand` / `open_photo_editor`), **Save to Phone** (`JarvisAndroid.saveEditedPhotoToGallery` writing to `Pictures/JARVIS` via MediaStore on Android 12+), and **Use in Chat**.
 
+### Phase 35: Faster APK/Offline Answers & Photo Studio Pro Upgrades
+- **Faster Direct Answers (`src/utils/apiOrigin.ts`, `src/modules/AIManager.ts`)**:
+  - Extended Auth-Gated origin cooldown (`15m`), added `6.5s` APK SSE connection handshake fail-fast + `0ms` casual greeting bypass when remote server is blocked, expanded `0ms` calculator/utilities (GST, Discount, Square/Square Root, full Length/Weight/Storage/Time/Temp units, Hinglish word arithmetic), and strengthened Open-Meteo & Wikipedia direct fallbacks with Android native bridge fallback + clean Hinglish stopword parsing.
+- **Photo Studio Pro (`src/utils/photoEditorEngine.ts`, `src/components/PhotoEditorModal.tsx`)**:
+  - Upgraded to **12 live-thumbnail filter presets** (`Auto Pro`, `Portrait Glow`, `Cyber Neon`, `Passport Clean`, etc.), pixel-level **Highlights**, **Shadows**, and **5-tap Sharpness**, software WebView color fallback, gap-free auto-cover **Straighten (`-45°`..`+45°`)**, interactive **4-corner draggable Crop Box** (`cropRect` + `3:4`), draggable **Text & Emoji Stickers** with `neon` style & stroke undo, interactive **Before/After Split Compare** slider, and **JPG / PNG** gallery export.
+
 ## Validation status
 
 - Updated validation results are recorded from the actual commands executed in this container (`npm test`, `npm run verify:source`, `npm run lint`, `npm run build`, `npx cap sync android`).

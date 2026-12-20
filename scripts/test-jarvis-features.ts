@@ -4351,3 +4351,146 @@ test('Phase 34: Zero-website APK startup, fast offline/public answers under Auth
   }
 });
 
+test('Phase 35: Fast 0ms GST/discount/sqrt/unit answers, Hinglish weather/wiki shortcuts & Photo Studio Pro upgrades', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { aiManager } = await import('../src/modules/AIManager');
+  const {
+    computeAspectFittedCropRect,
+    DEFAULT_PHOTO_EDIT_STATE,
+    parseNaturalPhotoEditCommand,
+    PHOTO_FILTER_PRESETS,
+    renderEditedPhotoToCanvas,
+  } = await import('../src/utils/photoEditorEngine');
+
+  const prevFetch = globalThis.fetch;
+  const prevOnLine = navigator.onLine;
+  try {
+    Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
+
+    // 1. 0ms GST, Discount, Square Root, Square & Unit Matrix
+    const gstRes = await aiManager.processCommand('1000 par 18% gst', [], 'Mohit');
+    assert.match(gstRes.displayText, /180/);
+    assert.match(gstRes.displayText, /1180/);
+
+    const discRes = await aiManager.processCommand('1500 par 20% discount', [], 'Mohit');
+    assert.match(discRes.displayText, /300/);
+    assert.match(discRes.displayText, /1200/);
+
+    const sqrtRes = await aiManager.processCommand('144 ka square root', [], 'Mohit');
+    assert.match(sqrtRes.displayText, /12/);
+
+    const sqRes = await aiManager.processCommand('12 ka square', [], 'Mohit');
+    assert.match(sqRes.displayText, /144/);
+
+    const feetRes = await aiManager.processCommand('10 feet in cm', [], 'Mohit');
+    assert.match(feetRes.displayText, /304\.8/);
+
+    // 2. "Mumbai weather" city extraction hits Open-Meteo directly even under 302 auth gate
+    let geoSearchedCity = '';
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('geocoding-api.open-meteo.com')) {
+        geoSearchedCity = url;
+        return new Response(
+          JSON.stringify({ results: [{ name: 'Mumbai', admin1: 'Maharashtra', latitude: 19.076, longitude: 72.8777 }] }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('api.open-meteo.com/v1/forecast')) {
+        return new Response(
+          JSON.stringify({
+            current: { temperature_2m: 31, apparent_temperature: 34, relative_humidity_2m: 68, weather_code: 1, wind_speed_10m: 12 },
+            daily: { temperature_2m_max: [33], temperature_2m_min: [26], precipitation_probability_max: [10] },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response('<html><script src="/_aistudio-iframe.js"></script></html>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html' },
+      });
+    }) as any;
+
+    const mumbaiWx = await aiManager.processCommand('Mumbai weather today', [], 'Mohit');
+    assert.match(geoSearchedCity, /name=Mumbai/i);
+    assert.match(mumbaiWx.displayText, /Mumbai, Maharashtra/);
+    assert.match(mumbaiWx.displayText, /31°C/);
+
+    // 3. Photo Studio Pro Engine: 12 presets, custom cropRect math, extended Hinglish parser, pixel canvas export
+    assert.equal(PHOTO_FILTER_PRESETS.length, 12);
+    const cropSquare = computeAspectFittedCropRect(1600, 900, '1:1');
+    assert.ok(Math.abs(cropSquare.height - 1) < 0.01);
+    assert.ok(cropSquare.width < 0.6);
+
+    const parsedPro = parseNaturalPhotoEditCommand(
+      'portrait filter lagao, sharpness badhao, shadows badhao, straighten 4, 3:4 crop aur fire sticker lagao',
+      DEFAULT_PHOTO_EDIT_STATE
+    );
+    assert.equal(parsedPro.matched, true);
+    assert.equal(parsedPro.state.preset, 'portrait');
+    assert.ok(parsedPro.state.adjustments.sharpness >= 38);
+    assert.ok(parsedPro.state.adjustments.shadows >= 32);
+    assert.equal(parsedPro.state.straightenDeg, 4);
+    assert.equal(parsedPro.state.cropAspect, '3:4');
+    assert.ok(parsedPro.state.textLayers.some((l) => l.isSticker && l.text === '🔥'));
+
+    // Verify renderEditedPhotoToCanvas handles splitCompareRatio cleanly on mock 2d context
+    const drewOps: string[] = [];
+    const mockCtx: any = {
+      filter: 'none',
+      globalCompositeOperation: 'source-over',
+      fillStyle: '#000',
+      strokeStyle: '#000',
+      save: () => drewOps.push('save'),
+      restore: () => drewOps.push('restore'),
+      clearRect: () => drewOps.push('clearRect'),
+      translate: () => {},
+      rotate: () => {},
+      scale: () => {},
+      drawImage: () => drewOps.push('drawImage'),
+      beginPath: () => {},
+      rect: () => {},
+      clip: () => drewOps.push('clip'),
+      fillRect: () => {},
+      createRadialGradient: () => ({ addColorStop: () => {} }),
+      measureText: () => ({ width: 40 }),
+      fillText: () => drewOps.push('fillText'),
+      strokeText: () => {},
+    };
+    const mockCanvas: any = { width: 0, height: 0, getContext: () => mockCtx };
+    const mockImg: any = { naturalWidth: 800, naturalHeight: 600 };
+    const renderDims = renderEditedPhotoToCanvas(mockImg, parsedPro.state, mockCanvas, 800, {
+      splitCompareRatio: 0.5,
+    });
+    assert.ok(renderDims.width > 0 && renderDims.height > 0);
+    assert.ok(drewOps.includes('clip'), 'Split compare must clip original left region');
+    assert.equal(drewOps.filter((op) => op === 'drawImage').length, 2, 'Split compare renders both edited and original');
+
+    // 4. PhotoEditorModal Pro UI wiring checks
+    const modalSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/PhotoEditorModal.tsx'), 'utf8');
+    assert.ok(modalSrc.includes('SplitSquareHorizontal'), 'PhotoEditorModal must expose Before/After Split toggle');
+    assert.ok(modalSrc.includes('Crop corner'), 'PhotoEditorModal must render 4 draggable crop corners');
+    assert.ok(modalSrc.includes('Straighten'), 'PhotoEditorModal must render Straighten slider');
+    assert.ok(modalSrc.includes('QUICK_STICKERS'), 'PhotoEditorModal must render emoji stickers');
+    assert.ok(modalSrc.includes("'image/png'"), 'PhotoEditorModal must support PNG/JPG export switch');
+
+    // 5. Root-cause APK auto-entry (skips LoginScreen unless explicitly signed out) & auto Phone Voice Backup
+    const { authManager } = await import('../src/modules/AuthManager');
+    await authManager.signOut();
+    assert.equal(authManager.wasExplicitlySignedOut(), true);
+    authManager.continueWithoutWebsiteLogin('Mohit');
+    assert.equal(authManager.wasExplicitlySignedOut(), false);
+
+    const appSrc = fs.readFileSync(path.join(process.cwd(), 'src/App.tsx'), 'utf8');
+    const settingsSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/SettingsModal.tsx'), 'utf8');
+    assert.ok(appSrc.includes('isAndroidNativeEnvironment() && !authManager.wasExplicitlySignedOut()'));
+    assert.ok(appSrc.includes('jarvis_phone_voice_user_pref_v1'));
+    assert.ok(settingsSrc.includes("'Direct Mode'"));
+  } finally {
+    globalThis.fetch = prevFetch;
+    Object.defineProperty(navigator, 'onLine', { value: prevOnLine, configurable: true });
+  }
+});
+
+

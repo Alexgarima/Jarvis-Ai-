@@ -28,6 +28,8 @@ import {
 import {
   getDefaultRemoteApiOrigin,
   getRemoteApiOrigin,
+  hasCustomApiOriginOverride,
+  isNativeWebViewContext,
   probeServerHealth,
   ServerHealthProbeResult,
   setCustomApiOrigin,
@@ -2378,6 +2380,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         () => {
                           const nextVal = !settings.allowOfflineDeviceVoiceFallback;
                           soundEffects.play('confirm');
+                          try {
+                            localStorage.setItem(
+                              'jarvis_phone_voice_user_pref_v1',
+                              nextVal ? 'enabled' : 'disabled'
+                            );
+                          } catch {}
                           voiceManager.unlockAudio();
                           voiceManager.setAllowOfflineDeviceFallback(nextVal);
                           onUpdateSettings({
@@ -3095,6 +3103,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <div className={`text-xs mt-0.5 leading-relaxed ${textMuted}`}>
                         {isProbingServer
                           ? 'Server connection check ho raha hai...'
+                          : serverProbe &&
+                            !serverProbe.ok &&
+                            isNativeWebViewContext() &&
+                            !hasCustomApiOriginOverride() &&
+                            (serverProbe.errorType === 'auth' || serverProbe.errorType === 'not_found')
+                          ? 'Bina website link ke Local Commands, Photo Studio, Open-Meteo Weather, Wikipedia aur Phone Voice active hain. Optional Cloud AI Server ke liye neeche apna public HTTPS URL daal sakte hain.'
                           : serverProbe
                           ? serverProbe.reason
                           : 'Remote server connection verify karein.'}
@@ -3104,6 +3118,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <span
                     className={`px-2.5 py-1 rounded-full text-[11px] font-medium shrink-0 ${
                       serverProbe?.ok && serverProbe.aiConfigured !== false
+                        ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                        : serverProbe &&
+                          !serverProbe.ok &&
+                          isNativeWebViewContext() &&
+                          !hasCustomApiOriginOverride() &&
+                          (serverProbe.errorType === 'auth' || serverProbe.errorType === 'not_found')
                         ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
                         : serverProbe?.errorType === 'auth'
                         ? 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
@@ -3116,6 +3136,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       ? serverProbe.aiConfigured === false
                         ? 'Key Missing'
                         : 'Online'
+                      : serverProbe &&
+                        isNativeWebViewContext() &&
+                        !hasCustomApiOriginOverride() &&
+                        (serverProbe.errorType === 'auth' || serverProbe.errorType === 'not_found')
+                      ? 'Direct Mode'
                       : serverProbe?.errorType === 'auth'
                       ? 'Auth Blocked'
                       : serverProbe?.errorType === 'not_found' || serverProbe?.notFoundOrAuthBlocked
@@ -3228,6 +3253,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         type="button"
                         onClick={() => {
                           soundEffects.play('confirm');
+                          try {
+                            localStorage.setItem('jarvis_phone_voice_user_pref_v1', 'enabled');
+                          } catch {}
                           voiceManager.unlockAudio();
                           voiceManager.setAllowOfflineDeviceFallback(true);
                           onUpdateSettings({

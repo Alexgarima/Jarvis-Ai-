@@ -426,6 +426,7 @@ class AuthManager {
       };
       localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(sessionObj));
       localStorage.setItem(LEGACY_EMAIL_KEY, JSON.stringify(sessionObj));
+      localStorage.removeItem('jarvis_explicit_signout_v1');
     } catch {}
   }
 
@@ -440,6 +441,7 @@ class AuthManager {
       };
       localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(withExpiry));
       localStorage.setItem(LEGACY_EMAIL_KEY, JSON.stringify(withExpiry));
+      localStorage.removeItem('jarvis_explicit_signout_v1');
     } catch {}
   }
 
@@ -1059,6 +1061,15 @@ class AuthManager {
     return localUser;
   }
 
+  public wasExplicitlySignedOut(): boolean {
+    if (typeof window === 'undefined') return false;
+    try {
+      return localStorage.getItem('jarvis_explicit_signout_v1') === '1';
+    } catch {
+      return false;
+    }
+  }
+
   public async signOut(): Promise<void> {
     try {
       await signOut(auth);
@@ -1067,6 +1078,7 @@ class AuthManager {
     this.phoneConfirmationResult = null;
     this.activeOtpChannel = null;
     try {
+      localStorage.setItem('jarvis_explicit_signout_v1', '1');
       localStorage.removeItem(SESSION_STORAGE_KEY);
       localStorage.removeItem(LEGACY_EMAIL_KEY);
       localStorage.removeItem(PENDING_OAUTH_SESSION_KEY);

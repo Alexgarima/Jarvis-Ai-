@@ -3927,6 +3927,16 @@ class AIManager {
       // Fast circuit-breaker: if APK already confirmed the default unconfigured preview origin is blocked,
       // avoid waiting on doomed remote fetch/bridge roundtrips and answer via direct public APIs / local helpers.
       if (shouldSkipBlockedRemoteOrigin() && !hasCustomApiOriginOverride()) {
+        if (!image) {
+          const instantCasual = this.matchCasualGreetingOrConversation(
+            prompt,
+            priorPersona,
+            priorRelationship
+          );
+          if (instantCasual) {
+            return this.cleanseResponse(instantCasual, userName);
+          }
+        }
         const fastErr = new Error('Remote preview origin is auth-gated on APK') as Error & {
           classifiedError?: ClassifiedClientApiError;
         };
@@ -3972,10 +3982,13 @@ class AIManager {
           let receivedAnyDelta = false;
           let sseReceivedError = false;
           let streamTimeoutId: ReturnType<typeof setTimeout> | null = null;
+          let handshakeTimeoutId: ReturnType<typeof setTimeout> | null = null;
           const controller = new AbortController();
           const onExternalAbort = () => controller.abort();
           options?.signal?.addEventListener('abort', onExternalAbort, { once: true });
           try {
+            const handshakeMs = isNativeWebViewContext() ? 6500 : 12000;
+            handshakeTimeoutId = setTimeout(() => controller.abort(), handshakeMs);
             streamTimeoutId = setTimeout(() => controller.abort(), 45000);
             const res = await fetch(url, {
               method: 'POST',
@@ -3986,8 +3999,21 @@ class AIManager {
               body: payload,
               signal: controller.signal,
             });
+            if (handshakeTimeoutId !== null) {
+              clearTimeout(handshakeTimeoutId);
+              handshakeTimeoutId = null;
+            }
             const contentType = (res.headers?.get?.('content-type') || '').toLowerCase();
-            const redirectedToAuth = Boolean(res.redirected && isAuthGateUrlOrBody(res.url || ''));
+            let redirectedToAuth = Boolean(res.redirected && isAuthGateUrlOrBody(res.url || ''));
+            if (!redirectedToAuth && contentType.includes('text/html')) {
+              const snippet = await res.clone().text().catch(() => '');
+              if (isAuthGateUrlOrBody(res.url || '', snippet)) {
+                redirectedToAuth = true;
+              }
+            }
+            if ((redirectedToAuth || res.status === 404) && /^https?:\/\//i.test(url)) {
+              markRemoteOriginBlocked(url);
+            }
 
             if (res.ok && !redirectedToAuth && contentType.includes('text/event-stream') && res.body) {
               if (url.startsWith('/')) {
@@ -4113,6 +4139,7 @@ class AIManager {
               break;
             }
           } finally {
+            if (handshakeTimeoutId !== null) clearTimeout(handshakeTimeoutId);
             if (streamTimeoutId !== null) clearTimeout(streamTimeoutId);
             options?.signal?.removeEventListener('abort', onExternalAbort);
           }
@@ -4820,30 +4847,41 @@ Bharat mein sabhi platforms par **Indian Railways ka base ticket fare 100% same*
       let locationLabel = 'Aapki Location';
       let isDefaultLocation = false;
 
-      const cleanedCityMatch = rawPrompt
-        .replace(/[^\p{L}\p{N}\s-]/gu, ' ')
-        .match(/\b([a-zA-Z\u0900-\u097F]{3,28})\s+(?:ka|ki|ke|mein|me|main)\s+(?:mausam|weather|temperature|taapman|barish|baarish|forecast)/i);
+      const cleanedCityMatch =
+        rawPrompt
+          .replace(/[^\p{L}\p{N}\s-]/gu, ' ')
+          .match(/\b([a-zA-Z\u0900-\u097F]{3,28})\s+(?:ka|ki|ke|mein|me|main)\s+(?:mausam|weather|temperature|taapman|barish|baarish|forecast)/i) ||
+        rawPrompt
+          .replace(/[^\p{L}\p{N}\s-]/gu, ' ')
+          .match(/\b(?:mausam|weather|temperature|forecast)\s+(?:in|of|for|at|mein|me)\s+([a-zA-Z\u0900-\u097F]{3,28})\b/i) ||
+        rawPrompt
+          .replace(/[^\p{L}\p{N}\s-]/gu, ' ')
+          .match(/\b([a-zA-Z\u0900-\u097F]{3,28})\s+(?:mausam|weather)\b/i);
       const cityQuery = cleanedCityMatch?.[1]?.trim();
 
-      if (cityQuery && !/^(?:aaj|abhi|kal|yahan|idhar|today|current|live)$/i.test(cityQuery)) {
+      if (cityQuery && !/^(?:aaj|abhi|kal|yahan|idhar|today|current|live|the|is)$/i.test(cityQuery)) {
+        const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cityQuery)}&count=1&language=en&format=json`;
+        let geoJson: any = null;
         const geoController = new AbortController();
-        const geoTimer = setTimeout(() => geoController.abort(), 5000);
+        const geoTimer = setTimeout(() => geoController.abort(), 3800);
         try {
-          const geoRes = await fetch(
-            `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cityQuery)}&count=1&language=en&format=json`,
-            { signal: geoController.signal }
-          );
+          const geoRes = await fetch(geoUrl, { signal: geoController.signal });
           if (geoRes.ok) {
-            const geoJson = await geoRes.json();
-            const hit = geoJson?.results?.[0];
-            if (hit && Number.isFinite(hit.latitude) && Number.isFinite(hit.longitude)) {
-              lat = hit.latitude;
-              lon = hit.longitude;
-              locationLabel = [hit.name, hit.admin1].filter(Boolean).join(', ') || cityQuery;
-            }
+            geoJson = await geoRes.json();
+          }
+        } catch {
+          const nativeGeo = await nativeHttpRequestViaBridge(geoUrl, { method: 'GET', timeoutMs: 4200 }).catch(() => null);
+          if (nativeGeo?.ok) {
+            try { geoJson = JSON.parse(nativeGeo.body || 'null'); } catch {}
           }
         } finally {
           clearTimeout(geoTimer);
+        }
+        const hit = geoJson?.results?.[0];
+        if (hit && Number.isFinite(hit.latitude) && Number.isFinite(hit.longitude)) {
+          lat = hit.latitude;
+          lon = hit.longitude;
+          locationLabel = [hit.name, hit.admin1].filter(Boolean).join(', ') || cityQuery;
         }
       }
 
@@ -4854,19 +4892,24 @@ Bharat mein sabhi platforms par **Indian Railways ka base ticket fare 100% same*
         isDefaultLocation = true;
       }
 
+      const wxUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FKolkata&forecast_days=1`;
       const wxController = new AbortController();
-      const wxTimer = setTimeout(() => wxController.abort(), 6000);
+      const wxTimer = setTimeout(() => wxController.abort(), 4500);
       let wxJson: any = null;
       try {
-        const wxRes = await fetch(
-          `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FKolkata&forecast_days=1`,
-          { signal: wxController.signal }
-        );
-        if (!wxRes.ok) return null;
-        wxJson = await wxRes.json();
+        const wxRes = await fetch(wxUrl, { signal: wxController.signal });
+        if (wxRes.ok) {
+          wxJson = await wxRes.json();
+        }
+      } catch {
+        const nativeWx = await nativeHttpRequestViaBridge(wxUrl, { method: 'GET', timeoutMs: 4500 }).catch(() => null);
+        if (nativeWx?.ok) {
+          try { wxJson = JSON.parse(nativeWx.body || 'null'); } catch {}
+        }
       } finally {
         clearTimeout(wxTimer);
       }
+      if (!wxJson) return null;
 
       const cur = wxJson?.current;
       if (!cur || !Number.isFinite(cur.temperature_2m)) return null;
@@ -4935,78 +4978,85 @@ Bharat mein sabhi platforms par **Indian Railways ka base ticket fare 100% same*
     try {
       const cleanTopic = rawPrompt
         .replace(/[^\p{L}\p{N}\s-]/gu, ' ')
-        .replace(/\b(?:jarvis|hey|ok|please|batao|bataiye|samjhao|explain|tell\s+me|what\s+is|who\s+is|kya\s+hota\s+hai|kya\s+hai|kaun\s+hai|mein|me|kitne|kitna|hote|hain|hai|ke\s+baare\s+mein)\b/gi, ' ')
+        .replace(
+          /\b(?:jarvis|hey|ok|please|batao|bataiye|samjhao|explain|tell\s+me|what\s+is|who\s+is|when\s+was|where\s+is|how\s+does|how\s+to|kya\s+hota\s+hai|kya\s+hote\s+hain|kya\s+hai|kaun\s+hai|kisne|banwaya|banaya|kab|hua|kahan|kise|kehte|kahte|meaning|matlab|definition|full\s+form|baare\s+mein|mein|me|kitne|kitna|hote|hain|hai|ki|ka|ke|the|a|an|of)\b/gi,
+          ' '
+        )
         .replace(/\s+/g, ' ')
         .trim();
       const query = cleanTopic.length >= 2 ? cleanTopic : rawPrompt.trim();
       const hasHindi = /[\u0900-\u097F]/.test(rawPrompt);
-      const wikiHost = hasHindi ? 'hi.wikipedia.org' : 'en.wikipedia.org';
+      const primaryHost = hasHindi ? 'hi.wikipedia.org' : 'en.wikipedia.org';
 
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 5500);
-      try {
-        const searchRes = await fetch(
-          `https://${wikiHost}/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=1&format=json&origin=*`,
-          { signal: controller.signal }
-        );
-        if (!searchRes.ok) return null;
-        const searchJson = await searchRes.json();
-        let topTitle = searchJson?.query?.search?.[0]?.title;
-        let usedHost = wikiHost;
-
-        if (!topTitle && wikiHost !== 'en.wikipedia.org') {
-          const fallbackEn = await fetch(
-            `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=1&format=json&origin=*`,
-            { signal: controller.signal }
-          );
-          if (fallbackEn.ok) {
-            const enJson = await fallbackEn.json();
-            topTitle = enJson?.query?.search?.[0]?.title;
-            usedHost = 'en.wikipedia.org';
+      const fetchJsonFast = async (url: string): Promise<any | null> => {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 4000);
+        try {
+          const r = await fetch(url, { signal: ctrl.signal });
+          if (r.ok) return await r.json();
+        } catch {
+          const nat = await nativeHttpRequestViaBridge(url, { method: 'GET', timeoutMs: 4200 }).catch(() => null);
+          if (nat?.ok) {
+            try { return JSON.parse(nat.body || 'null'); } catch {}
           }
+        } finally {
+          clearTimeout(t);
         }
-        if (!topTitle) return null;
+        return null;
+      };
 
-        const sumRes = await fetch(
-          `https://${usedHost}/api/rest_v1/page/summary/${encodeURIComponent(String(topTitle).replace(/\s+/g, '_'))}`,
-          { signal: controller.signal }
-        );
-        if (!sumRes.ok) return null;
-        const sumJson = await sumRes.json();
+      const searchWikiHost = async (host: string, q: string) => {
+        const sUrl = `https://${host}/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&srlimit=1&format=json&origin=*`;
+        const sJson = await fetchJsonFast(sUrl);
+        const topTitle = sJson?.query?.search?.[0]?.title;
+        if (!topTitle) return null;
+        const sumUrl = `https://${host}/api/rest_v1/page/summary/${encodeURIComponent(String(topTitle).replace(/\s+/g, '_'))}`;
+        const sumJson = await fetchJsonFast(sumUrl);
         const extract = String(sumJson?.extract || '').trim();
         if (!extract) return null;
+        const pageUrl =
+          sumJson?.content_urls?.desktop?.page ||
+          `https://${host}/wiki/${encodeURIComponent(String(topTitle).replace(/\s+/g, '_'))}`;
+        return { host, title: String(topTitle), extract, pageUrl };
+      };
 
-        const pageUrl = sumJson?.content_urls?.desktop?.page || `https://${usedHost}/wiki/${encodeURIComponent(String(topTitle).replace(/\s+/g, '_'))}`;
-        const shortSpoken = extract.split(/(?<=[.!?।])\s+/).slice(0, 2).join(' ').slice(0, 260);
-        const bossLabel = userName && userName !== 'Boss' ? userName : 'dost';
-
-        return {
-          spokenResponse: shortSpoken || extract.slice(0, 220),
-          displayText: `### 📖 ${topTitle}\n\n${extract}\n\n- 🔗 **Source:** [Wikipedia — ${topTitle}](${pageUrl})\n\n> *Note (${bossLabel}): Abhi remote Gemini AI server inactive hone ke karan yeh verified Wikipedia knowledge summary dikhayi gayi hai.*`,
-          sessionTitle: `Knowledge · ${String(topTitle).slice(0, 22)}`,
-          sourceLinks: [
-            {
-              title: `Wikipedia · ${topTitle}`,
-              url: pageUrl,
-              platform: 'Wikipedia',
-              linkType: 'exact_page',
-              verifiedDomain: usedHost,
-              isRecommended: true,
-            },
-          ],
-          structuredAction: {
-            app: 'JARVIS',
-            screen: 'Knowledge',
-            element: 'wikipedia_direct',
-            text: topTitle,
-            action: 'none',
-            confirmationRequired: false,
-          },
-          suggestedFollowups: [`${topTitle} ke baare mein aur batao`, 'Aaj ka mausam kaisa hai?'],
-        };
-      } finally {
-        clearTimeout(timer);
+      let wikiHit = await searchWikiHost(primaryHost, query);
+      if (!wikiHit && primaryHost !== 'en.wikipedia.org') {
+        wikiHit = await searchWikiHost('en.wikipedia.org', query);
       }
+      if (!wikiHit && query.split(/\s+/).length > 2) {
+        const shortQuery = query.split(/\s+/).slice(0, 2).join(' ');
+        wikiHit = await searchWikiHost('en.wikipedia.org', shortQuery);
+      }
+      if (!wikiHit) return null;
+
+      const shortSpoken = wikiHit.extract.split(/(?<=[.!?।])\s+/).slice(0, 2).join(' ').slice(0, 260);
+      const bossLabel = userName && userName !== 'Boss' ? userName : 'dost';
+
+      return {
+        spokenResponse: shortSpoken || wikiHit.extract.slice(0, 220),
+        displayText: `### 📖 ${wikiHit.title}\n\n${wikiHit.extract}\n\n- 🔗 **Source:** [Wikipedia — ${wikiHit.title}](${wikiHit.pageUrl})\n\n> *Note (${bossLabel}): Yeh fast verified Wikipedia summary bina backend server ke directly fetch ki gayi hai.*`,
+        sessionTitle: `Knowledge · ${wikiHit.title.slice(0, 22)}`,
+        sourceLinks: [
+          {
+            title: `Wikipedia · ${wikiHit.title}`,
+            url: wikiHit.pageUrl,
+            platform: 'Wikipedia',
+            linkType: 'exact_page',
+            verifiedDomain: wikiHit.host,
+            isRecommended: true,
+          },
+        ],
+        structuredAction: {
+          app: 'JARVIS',
+          screen: 'Knowledge',
+          element: 'wikipedia_direct',
+          text: wikiHit.title,
+          action: 'none',
+          confirmationRequired: false,
+        },
+        suggestedFollowups: [`${wikiHit.title} ke baare mein aur batao`, 'Aaj ka mausam kaisa hai?'],
+      };
     } catch {
       return null;
     }
@@ -5126,7 +5176,41 @@ Bharat mein sabhi platforms par **Indian Railways ka base ticket fare 100% same*
       return null;
     }
 
-    // 1. Deterministic Percentage helper: "2500 ka 18%", "18% of 2500"
+    // 1. Deterministic Percentage / GST / Discount helper
+    const gstMatch = lower.match(/(\d+(?:\.\d+)?)\s*(?:par|on|pe|ka|ke|of)?\s*(\d+(?:\.\d+)?)\s*%\s*(?:gst|tax)/i);
+    if (gstMatch) {
+      const base = Number(gstMatch[1]);
+      const pct = Number(gstMatch[2]);
+      if (Number.isFinite(base) && Number.isFinite(pct)) {
+        const tax = Number(((base * pct) / 100).toFixed(2));
+        const total = Number((base + tax).toFixed(2));
+        const spoken = `${base} par ${pct} percent GST ${tax} rupaye hoga, aur total ${total} rupaye.`;
+        return {
+          spokenResponse: spoken,
+          displayText: `### 🧾 GST Calculation (${userName || 'Boss'})\n\n- **Base Amount:** ₹${base}\n- **GST (${pct}%):** ₹${tax}\n- **Total Payable:** **₹${total}**`,
+          sessionTitle: `${pct}% GST on ${base}`,
+          structuredAction: { app: 'JARVIS', screen: 'Calculator', element: 'gst', action: 'none', confirmationRequired: false },
+        };
+      }
+    }
+
+    const discountMatch = lower.match(/(\d+(?:\.\d+)?)\s*(?:par|on|pe|ka|ke|of)?\s*(\d+(?:\.\d+)?)\s*%\s*(?:discount|off|chhoot|choot)/i);
+    if (discountMatch) {
+      const base = Number(discountMatch[1]);
+      const pct = Number(discountMatch[2]);
+      if (Number.isFinite(base) && Number.isFinite(pct)) {
+        const save = Number(((base * pct) / 100).toFixed(2));
+        const finalPrice = Number((base - save).toFixed(2));
+        const spoken = `${base} par ${pct} percent discount ke baad ${finalPrice} hoga. Aapko ${save} ki bachat hogi.`;
+        return {
+          spokenResponse: spoken,
+          displayText: `### 🏷️ Discount Calculator (${userName || 'Boss'})\n\n- **Original:** ₹${base}\n- **Discount (${pct}%):** -₹${save}\n- **Final Price:** **₹${finalPrice}**`,
+          sessionTitle: `${pct}% Discount`,
+          structuredAction: { app: 'JARVIS', screen: 'Calculator', element: 'discount', action: 'none', confirmationRequired: false },
+        };
+      }
+    }
+
     const pctHindi = lower.match(/(\d+(?:\.\d+)?)\s*(?:ka|ke|of)\s*(\d+(?:\.\d+)?)\s*(?:%|percent|pratishat)/i);
     const pctEng = lower.match(/(\d+(?:\.\d+)?)\s*(?:%|percent|pratishat)\s*(?:of|ka)\s*(\d+(?:\.\d+)?)/i);
     if (pctHindi || pctEng) {
@@ -5144,27 +5228,80 @@ Bharat mein sabhi platforms par **Indian Railways ka base ticket fare 100% same*
       }
     }
 
+    // 1b. Square / Square root / Cube ("144 ka square root", "12 ka square")
+    const sqrtMatch = lower.match(/(?:sqrt|square\s*root|vargmul)\s*(?:of|ka)?\s*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*(?:ka|of)?\s*(?:square\s*root|vargmul)/i);
+    if (sqrtMatch) {
+      const num = Number(sqrtMatch[1] || sqrtMatch[2]);
+      if (Number.isFinite(num) && num >= 0) {
+        const val = Number(Math.sqrt(num).toFixed(6));
+        return {
+          spokenResponse: `${num} ka square root ${val} hota hai.`,
+          displayText: `### 🧮 Square Root\n\n**√${num}** = **${val}**`,
+          sessionTitle: `√${num}`,
+          structuredAction: { app: 'JARVIS', screen: 'Calculator', element: 'math', action: 'none', confirmationRequired: false },
+        };
+      }
+    }
+    const sqMatch = lower.match(/^(\d+(?:\.\d+)?)\s*(?:ka|of)?\s*(?:square|varg)\b/i);
+    if (sqMatch) {
+      const num = Number(sqMatch[1]);
+      if (Number.isFinite(num)) {
+        const val = Number((num * num).toFixed(6));
+        return {
+          spokenResponse: `${num} ka square ${val} hota hai.`,
+          displayText: `### 🧮 Square\n\n**${num}²** = **${val}**`,
+          sessionTitle: `${num}²`,
+          structuredAction: { app: 'JARVIS', screen: 'Calculator', element: 'math', action: 'none', confirmationRequired: false },
+        };
+      }
+    }
+
     // 2. Deterministic fixed unit conversions (never FX rates)
     const unitMatch = lower.match(
-      /^(\d+(?:\.\d+)?)\s*(km|kilometer|kilometers|m|meter|meters|cm|kg|gram|g|gb|mb|celsius|c|fahrenheit|f)\s+(?:to|in|mein|me|into)\s+(km|kilometer|kilometers|m|meter|meters|cm|kg|gram|g|gb|mb|celsius|c|fahrenheit|f)\b/i
+      /^(\d+(?:\.\d+)?)\s*(km|kilometer|kilometers|m|meter|meters|cm|feet|foot|ft|inch|inches|in|mile|miles|kg|kilogram|gram|grams|g|liter|litre|l|ml|tb|gb|mb|kb|hour|hours|hr|hrs|ghanta|ghante|minute|minutes|min|second|seconds|sec|day|days|din|celsius|c|fahrenheit|f)\s+(?:to|in|mein|me|into)\s+(km|kilometer|kilometers|m|meter|meters|cm|feet|foot|ft|inch|inches|in|mile|miles|kg|kilogram|gram|grams|g|liter|litre|l|ml|tb|gb|mb|kb|hour|hours|hr|hrs|ghanta|ghante|minute|minutes|min|second|seconds|sec|day|days|din|celsius|c|fahrenheit|f)\b/i
     );
     if (unitMatch) {
       const n = Number(unitMatch[1]);
-      const from = unitMatch[2].replace(/s$/, '');
-      const to = unitMatch[3].replace(/s$/, '');
+      const normUnit = (u: string): string => {
+        if (/^(?:km|kilometers?)$/.test(u)) return 'km';
+        if (/^(?:m|meters?)$/.test(u)) return 'm';
+        if (/^(?:cm)$/.test(u)) return 'cm';
+        if (/^(?:feet|foot|ft)$/.test(u)) return 'ft';
+        if (/^(?:inch|inches|in)$/.test(u)) return 'in';
+        if (/^(?:miles?)$/.test(u)) return 'mile';
+        if (/^(?:kg|kilogram)$/.test(u)) return 'kg';
+        if (/^(?:grams?|g)$/.test(u)) return 'g';
+        if (/^(?:liter|litre|l)$/.test(u)) return 'l';
+        if (/^(?:ml)$/.test(u)) return 'ml';
+        if (/^(?:tb)$/.test(u)) return 'tb';
+        if (/^(?:gb)$/.test(u)) return 'gb';
+        if (/^(?:mb)$/.test(u)) return 'mb';
+        if (/^(?:kb)$/.test(u)) return 'kb';
+        if (/^(?:hours?|hrs?|ghant[ae])$/.test(u)) return 'hr';
+        if (/^(?:minutes?|min)$/.test(u)) return 'min';
+        if (/^(?:seconds?|sec)$/.test(u)) return 'sec';
+        if (/^(?:days?|din)$/.test(u)) return 'day';
+        if (/^(?:celsius|c)$/.test(u)) return 'c';
+        if (/^(?:fahrenheit|f)$/.test(u)) return 'f';
+        return u;
+      };
+      const from = normUnit(unitMatch[2]);
+      const to = normUnit(unitMatch[3]);
       let result: number | null = null;
-      if (from.startsWith('km') && to === 'm') result = n * 1000;
-      else if (from === 'm' && to.startsWith('km')) result = n / 1000;
-      else if (from === 'm' && to === 'cm') result = n * 100;
-      else if (from === 'cm' && to === 'm') result = n / 100;
-      else if (from === 'kg' && (to === 'g' || to === 'gram')) result = n * 1000;
-      else if ((from === 'g' || from === 'gram') && to === 'kg') result = n / 1000;
-      else if (from === 'gb' && to === 'mb') result = n * 1024;
-      else if (from === 'mb' && to === 'gb') result = n / 1024;
-      else if ((from === 'c' || from === 'celsius') && (to === 'f' || to === 'fahrenheit'))
-        result = (n * 9) / 5 + 32;
-      else if ((from === 'f' || from === 'fahrenheit') && (to === 'c' || to === 'celsius'))
-        result = ((n - 32) * 5) / 9;
+      const lenM: Record<string, number> = { km: 1000, m: 1, cm: 0.01, ft: 0.3048, in: 0.0254, mile: 1609.344 };
+      const wtG: Record<string, number> = { kg: 1000, g: 1 };
+      const volMl: Record<string, number> = { l: 1000, ml: 1 };
+      const dataKb: Record<string, number> = { tb: 1024 * 1024 * 1024, gb: 1024 * 1024, mb: 1024, kb: 1 };
+      const timeSec: Record<string, number> = { day: 86400, hr: 3600, min: 60, sec: 1 };
+
+      if (from in lenM && to in lenM) result = (n * lenM[from]) / lenM[to];
+      else if (from in wtG && to in wtG) result = (n * wtG[from]) / wtG[to];
+      else if (from in volMl && to in volMl) result = (n * volMl[from]) / volMl[to];
+      else if (from in dataKb && to in dataKb) result = (n * dataKb[from]) / dataKb[to];
+      else if (from in timeSec && to in timeSec) result = (n * timeSec[from]) / timeSec[to];
+      else if (from === 'c' && to === 'f') result = (n * 9) / 5 + 32;
+      else if (from === 'f' && to === 'c') result = ((n - 32) * 5) / 9;
+
       if (result !== null && Number.isFinite(result)) {
         const rounded = Number(result.toFixed(4));
         const spoken = `${n} ${from} barabar ${rounded} ${to} hota hai.`;
@@ -5177,13 +5314,17 @@ Bharat mein sabhi platforms par **Indian Railways ka base ticket fare 100% same*
       }
     }
 
-    // 3. Pure safe arithmetic expression (only digits, + - * / . ( ) spaces)
+    // 3. Pure safe arithmetic expression including Hindi words ("250 plus 150", "25 guna 4")
     const mathCleaned = clean
       .replace(/\b(?:jarvis|calculate|solve|kitna\s+hoga|kitna\s+hota\s+hai|barabar|what\s+is|equals|=|\?)\b/gi, '')
+      .replace(/\b(?:plus|jodo|aur)\b/gi, '+')
+      .replace(/\b(?:minus|ghatao|kam)\b/gi, '-')
+      .replace(/\b(?:multiply\s+by|guna|times|into)\b/gi, '*')
+      .replace(/\b(?:divide\s+by|divided\s+by|bhag)\b/gi, '/')
       .replace(/[x×]/gi, '*')
       .replace(/÷/g, '/')
       .trim();
-    if (/^[\d\s+\-*/().]{3,48}$/.test(mathCleaned) && /[+\-*/]/.test(mathCleaned) && /\d/.test(mathCleaned)) {
+    if (/^[\d\s+\-*/().]{3,60}$/.test(mathCleaned) && /[+\-*/]/.test(mathCleaned) && /\d/.test(mathCleaned)) {
       try {
         const val = Function(`"use strict"; return (${mathCleaned});`)();
         if (typeof val === 'number' && Number.isFinite(val)) {

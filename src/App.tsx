@@ -30,7 +30,12 @@ import {
 import { actionExecutor } from './modules/ActionExecutor';
 import { aiManager } from './modules/AIManager';
 import { appManager } from './modules/AppManager';
-import { authManager, CustomEmailUser, getUserDisplayName } from './modules/AuthManager';
+import {
+  authManager,
+  CustomEmailUser,
+  getUserDisplayName,
+  isAndroidNativeEnvironment,
+} from './modules/AuthManager';
 import { backgroundWakeManager } from './modules/BackgroundWakeManager';
 import { Contact } from './modules/CallManager';
 import { chatHistoryManager } from './modules/ChatHistoryManager';
@@ -205,9 +210,14 @@ function openExternalSafely(url: string) {
 }
 
 export default function App() {
-  const [currentUser, setCurrentUser] = useState<FirebaseUser | CustomEmailUser | null>(() =>
-    authManager.getUser()
-  );
+  const [currentUser, setCurrentUser] = useState<FirebaseUser | CustomEmailUser | null>(() => {
+    const existing = authManager.getUser();
+    if (existing) return existing;
+    if (isAndroidNativeEnvironment() && !authManager.wasExplicitlySignedOut()) {
+      return authManager.continueWithoutWebsiteLogin();
+    }
+    return null;
+  });
   const [settings, setSettings] = useState<JarvisSettings>(() => loadInitialSettings());
   const [isDark, setIsDark] = useState<boolean>(() => themeManager.isDark());
 
@@ -597,7 +607,28 @@ export default function App() {
             probe.errorType === 'not_found' ||
             Boolean(probe.notFoundOrAuthBlocked));
         if (isDefaultApkPreviewBlocked) {
-          voiceManager.markNeuralTtsUnavailable(120_000);
+          voiceManager.markNeuralTtsUnavailable(900_000);
+          let userVoicePref = '';
+          try {
+            userVoicePref = String(localStorage.getItem('jarvis_phone_voice_user_pref_v1') || '');
+          } catch {}
+          if (
+            userVoicePref !== 'disabled' &&
+            settingsRef.current.autoSpeakExplicitlyDisabled !== true &&
+            !settingsRef.current.allowOfflineDeviceVoiceFallback
+          ) {
+            voiceManager.setAllowOfflineDeviceFallback(true);
+            setSettings((prev) => {
+              const updated: JarvisSettings = {
+                ...prev,
+                allowOfflineDeviceVoiceFallback: true,
+              };
+              try {
+                localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(updated));
+              } catch {}
+              return updated;
+            });
+          }
           return;
         }
         setStatusNotice(

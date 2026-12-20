@@ -3,7 +3,7 @@
 const DEFAULT_REMOTE_API_ORIGIN =
   'https://ais-pre-cvqodqapa7dn2jdepckq5c-177179059689.asia-southeast1.run.app';
 
-const DEFAULT_ORIGIN_BLOCK_COOLDOWN_MS = 120_000;
+const DEFAULT_ORIGIN_BLOCK_COOLDOWN_MS = 900_000;
 const remoteOriginBlockedUntilMap = new Map<string, number>();
 
 function normalizeOriginKey(originOrUrl?: string): string {
