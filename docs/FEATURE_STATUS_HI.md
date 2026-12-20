@@ -379,7 +379,27 @@ This document distinguishes existing source implementation from verified device 
 - **Android Native Phone Voice Bridge (`android/app/src/main/java/com/jarvis/assistant/MainActivity.java`)**:
   - Wired `JarvisAndroid.speakNativeTts` to `speakNativeTtsDisabledInternal(...)` (strictly invoked by `VoiceManager.ts` only when the user enables **Phone / Offline Voice Backup**) so opted-in Phone Voice Backup actually plays native Android speech on the APK.
 
+### Phase 33: Exact Intent Accuracy, Zero-Fake-Work Engineering, Deep Thinking & Built App Install/Export
+- **Intent Hijack Elimination (`src/modules/CommandManager.ts`, `src/modules/UniversalActionEngine.ts`, `src/modules/AIManager.ts`, `server.ts`)**:
+  - Replaced all raw `.includes('insta')` substring checks with Unicode/word-boundary Instagram matchers so `"install"` (`in-s-t-a-ll`) never opens Instagram search, constrained `isBatteryQuery` and `isGameModeCmd` so app-building/FPS/optimization prompts never return Device Battery Status or launch Game Mode, prevented multi-clause coding/install prompts from falling into generic app-open parsing, and wired compound `"terminal kholo aur ... yah bnao ..."` execution (`terminalManager.logBuiltFeature` + `open_terminal`).
+- **Strict Zero-Fake-Work FPS & Performance Builder (`src/modules/DynamicFeatureManager.ts`, `server.ts`)**:
+  - Enforced strict anti-fabrication rules across AI system prompts, `/api/jarvis/self-code`, and offline templates: eliminated fake hardware claims (`"thermal throttle bypass"`, `"CPU priority set to maximum"`, `"shader compression"`) in favor of an honest `requestAnimationFrame` FPS/frame-time meter + verified Android/Vivo Game Mode & ADB optimization guidance.
+- **Deep Reasoning Routing (`server.ts`, `src/modules/AIManager.ts`)**:
+  - Upgraded `selectThinkingLevel()` to engage `ThinkingLevel.HIGH` for deep Hinglish/English optimization, FPS/latency, architecture, and complex multi-clause build requests while preserving `ThinkingLevel.MINIMAL`/`LOW` speed on greetings and simple commands, paired with `45s` SSE / `38s` fallback timeouts.
+- **Built App Install Guide & Standalone HTML Export (`src/modules/DynamicFeatureManager.ts`, `src/components/DynamicWidgetModal.tsx`, `src/components/ChatView.tsx`)**:
+  - Added built-app `"Install kese Karu is app ko"` handling (`buildInstallGuideResponse`), automatic **Install Kaise Karein** steps inside generated outputs, a 1-tap **Download .html** button in both `ChatView` preview cards and `DynamicWidgetModal`, and an expandable **Phone par Install Kaise Karein** guide panel.
+
+### Phase 34: Website-Free APK Startup, Fast Direct Answers & Offline Photo Editor Studio
+- **Zero Website-Link Dependency on APK Login & Startup (`src/modules/AuthManager.ts`, `src/components/LoginScreen.tsx`, `src/utils/apiOrigin.ts`, `src/App.tsx`)**:
+  - Added `authManager.continueWithoutWebsiteLogin()` paired with 1-tap **"Start JARVIS (Bina Website Link ke)"** on `LoginScreen.tsx` so APK users enter JARVIS immediately without needing a deployed backend website or seeing raw `HTTP 302 Auth Gate` / `ais-pre-...` error walls on login or startup.
+  - Added a `120s` per-origin circuit breaker (`markRemoteOriginBlocked` / `shouldSkipBlockedRemoteOrigin`) in `src/utils/apiOrigin.ts` so auth-gated preview URLs do not stall replies on repeated doomed requests.
+- **Fast Smooth Answers Without Website Link (`src/modules/AIManager.ts`)**:
+  - Added `0ms` deterministic Math, Percentage, and Unit Converter (`tryInstantMathOrUnitResponse`), unblocked direct **Open-Meteo Weather**, **Wikipedia Knowledge**, and **Google News India RSS** (`fetchDirectPublicNewsResponse` via native HTTP bridge) even when `ais-pre-...` returns `HTTP 302 Auth Gate`.
+- **Offline HTML5 Canvas Photo Editor Studio (`src/utils/photoEditorEngine.ts`, `src/components/PhotoEditorModal.tsx`, `src/App.tsx`, `src/components/GalleryModal.tsx`, `src/components/TopSettingsMenu.tsx`, `android/app/src/main/java/com/jarvis/assistant/MainActivity.java`)**:
+  - Built a 100% local Canvas Photo Editor with Filter Presets (`Original`, `Vivid HD`, `Noir B&W`, `Vintage`, `Cool Blue`, `Golden Sun`, `Dramatic`, `Matte Fade`), Auto Enhance, Adjustment Sliders (`Brightness`, `Contrast`, `Saturation`, `Warmth`, `Vignette`, `Blur`), Aspect Crops (`Free`, `1:1`, `4:5`, `16:9`, `9:16`), Rotate/Flip, Freehand Brush & Text Stickers, Undo/Reset, Hold-to-Compare Before/After, Hinglish natural-language edit commands (`parseNaturalPhotoEditCommand` / `open_photo_editor`), **Save to Phone** (`JarvisAndroid.saveEditedPhotoToGallery` writing to `Pictures/JARVIS` via MediaStore on Android 12+), and **Use in Chat**.
+
 ## Validation status
 
 - Updated validation results are recorded from the actual commands executed in this container (`npm test`, `npm run verify:source`, `npm run lint`, `npm run build`, `npx cap sync android`).
 - Real-device verification (Vivo V2065 Android 12 installation, foreground-service lifecycle stability, silent mic ON/OFF earcon check, Accessibility Service, Display over other apps, Default Digital Assistant, YouTube `play_query`, Background Live Voice & Floating Orb ON/OFF behavior, and Jarvis/Friday neural playback inside the APK): **must be verified on the physical Vivo V2065 Android 12 phone after rebuilding and installing the APK**.
+

@@ -362,7 +362,7 @@ class UniversalActionEngine {
     }
 
     // Identify target messaging app (Messages/SMS, Telegram, WhatsApp, Signal, Instagram, or custom app)
-    if (lower.includes('instagram') || lower.includes('insta') || /\big\b/.test(lower)) {
+    if (/(?:\b(?:instagram|insta|ig)\b|इंस्टा)/i.test(lower)) {
       return null;
     }
     let targetApp = '';
@@ -629,13 +629,7 @@ class UniversalActionEngine {
 
     if (
       isStandardYouTubeOnly ||
-      lowerApp.includes('instagram') ||
-      lowerApp.includes('instgram') ||
-      lowerApp.includes('insatgram') ||
-      lowerApp.includes('instagarm') ||
-      lowerApp.includes('insta') ||
-      lowerApp.includes('इंस्टा') ||
-      lowerApp === 'ig'
+      /(?:\b(?:instagram|instgram|insatgram|instagarm|insta|ig)\b|इंस्टा)/i.test(lowerApp)
     ) {
       return null;
     }

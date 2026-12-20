@@ -17,6 +17,7 @@ import { handleFirestoreError, OperationType } from '../firebaseErrors';
 import {
   classifyApiFailure,
   isAuthGateUrlOrBody,
+  markRemoteOriginBlocked,
   nativeHttpRequestViaBridge,
   resolveApiUrl,
 } from '../utils/apiOrigin';
@@ -27,7 +28,7 @@ export interface UserProfileData {
   phoneNumber?: string;
   displayName: string;
   photoURL: string;
-  authProvider?: 'google' | 'mobile' | 'email';
+  authProvider?: 'google' | 'mobile' | 'email' | 'local';
   createdAt: string;
   lastLoginAt: string;
 }
@@ -38,7 +39,8 @@ export interface CustomEmailUser {
   phoneNumber?: string;
   displayName: string;
   photoURL?: string;
-  authProvider?: 'google' | 'mobile' | 'email';
+  authProvider?: 'google' | 'mobile' | 'email' | 'local';
+  isLocalGuest?: boolean;
   sessionToken?: string;
   sessionCreatedAt?: number;
   sessionExpiresAt?: number;
@@ -217,6 +219,9 @@ class AuthManager {
           redirectedToAuth: isAuth,
           nonJsonResponse: !ct.includes('application/json'),
         });
+        if (/^https?:\/\//i.test(pollUrl)) {
+          markRemoteOriginBlocked(pollUrl);
+        }
         return { kind: 'server_config_error', serverReason: classified.userMessageHi };
       }
       if (!res.ok) return { kind: 'transient' };
@@ -244,6 +249,7 @@ class AuthManager {
               redirectedToAuth: isAuthGate,
               cleartextBlocked: nativeRes.cleartextBlocked,
             });
+            markRemoteOriginBlocked(pollUrl);
             return { kind: 'server_config_error', serverReason: classified.userMessageHi };
           }
           if (nativeRes.ok && nativeCt.includes('application/json')) {
@@ -1018,6 +1024,39 @@ class AuthManager {
     _userName?: string
   ): Promise<FirebaseUser | CustomEmailUser> {
     throw new Error('Mobile OTP login is currently unavailable. Please use Google Sign-In.');
+  }
+
+  public continueWithoutWebsiteLogin(customName?: string): CustomEmailUser {
+    this.cancelPendingGoogleSignIn('Switched to direct local mode.');
+    let savedName = '';
+    try {
+      savedName = String(localStorage.getItem('jarvis_user_name') || '').trim();
+    } catch {}
+    const resolvedName = String(customName || savedName || 'Boss').trim() || 'Boss';
+    let stableDeviceId = '';
+    try {
+      stableDeviceId = String(localStorage.getItem('jarvis_local_device_id') || '').trim();
+      if (!stableDeviceId) {
+        stableDeviceId = `dev_${Math.random().toString(36).slice(2, 10)}`;
+        localStorage.setItem('jarvis_local_device_id', stableDeviceId);
+      }
+    } catch {
+      stableDeviceId = 'dev_apk_local';
+    }
+    const localUser: CustomEmailUser = {
+      uid: `local_device_${stableDeviceId}`,
+      email: '',
+      displayName: resolvedName,
+      authProvider: 'local',
+      isLocalGuest: true,
+      sessionToken: `local_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      sessionCreatedAt: Date.now(),
+      sessionExpiresAt: Date.now() + 90 * 24 * 60 * 60 * 1000,
+    };
+    this.currentUser = localUser;
+    this.persistCustomSession(localUser);
+    this.notifyListeners();
+    return localUser;
   }
 
   public async signOut(): Promise<void> {

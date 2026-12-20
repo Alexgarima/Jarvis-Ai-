@@ -36,6 +36,7 @@ import { resolveFullSpokenText } from '../utils/speechText';
 import { useLiquidTheme } from '../utils/liquidGlass';
 import { JarvisAvatar } from './AIFaceHero';
 import { renderMarkdownContent } from '../utils/markdownRenderer';
+import { downloadDynamicFeatureHtml } from './DynamicWidgetModal';
 
 interface ChatViewProps {
   messages: ChatMessage[];
@@ -891,34 +892,51 @@ export const ChatView: React.FC<ChatViewProps> = ({
                                 : 'Custom Feature Ready'}
                             </span>
                           </div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center flex-wrap gap-2">
                             <button
                               type="button"
                               onClick={() => {
                                 soundEffects.play('confirm');
                                 onLaunchDynamicFeature?.(msg.dynamicFeatureId!);
                               }}
-                              className="flex-1 min-h-[38px] px-3 py-1.5 rounded-xl bg-[#10a37f] hover:bg-[#0e906f] text-white text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer"
+                              className="flex-1 min-w-[120px] min-h-[38px] px-3 py-1.5 rounded-xl bg-[#10a37f] hover:bg-[#0e906f] text-white text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer"
                             >
                               <Play className="w-3.5 h-3.5 fill-current" />
                               <span>{isGameFeat ? 'Play Game Preview' : 'Launch'}</span>
                             </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              soundEffects.play('click');
-                              onOpenSelfEvolution?.('features');
-                            }}
-                            className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
-                              isDark
-                                ? 'bg-[#212121] border-white/10 text-zinc-200 hover:bg-[#2a2a2a]'
-                                : 'bg-white border-zinc-300 text-zinc-700 hover:bg-zinc-100'
-                            }`}
-                          >
-                            <Code2 className="w-3.5 h-3.5" />
-                            <span>View Code</span>
-                          </button>
-                        </div>
+                            {resolvedFeat?.widgetHtml && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  soundEffects.play('confirm');
+                                  downloadDynamicFeatureHtml(resolvedFeat);
+                                }}
+                                className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
+                                  isDark
+                                    ? 'bg-[#212121] border-emerald-500/30 text-emerald-300 hover:bg-[#2a2a2a]'
+                                    : 'bg-white border-emerald-300 text-emerald-700 hover:bg-emerald-50'
+                                }`}
+                              >
+                                <Download className="w-3.5 h-3.5" />
+                                <span>Download .html</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                soundEffects.play('click');
+                                onOpenSelfEvolution?.('features');
+                              }}
+                              className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
+                                isDark
+                                  ? 'bg-[#212121] border-white/10 text-zinc-200 hover:bg-[#2a2a2a]'
+                                  : 'bg-white border-zinc-300 text-zinc-700 hover:bg-zinc-100'
+                              }`}
+                            >
+                              <Code2 className="w-3.5 h-3.5" />
+                              <span>View Code</span>
+                            </button>
+                          </div>
                       </div>
                       );
                     })()}

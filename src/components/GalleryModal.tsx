@@ -14,6 +14,7 @@ import {
   CheckCircle2,
   RefreshCw,
   ScanText,
+  Wand2,
 } from 'lucide-react';
 import { visualGalleryManager, IndexedGalleryPhoto } from '../modules/VisualGalleryManager';
 import { ProcessedImage, processImageFile } from '../utils/imageUtils';
@@ -26,6 +27,7 @@ interface GalleryModalProps {
   onSelectPhotoForPrice: (photo: ProcessedImage, promptText?: string) => void;
   onAttachPhotoToChat: (photo: ProcessedImage) => void;
   onExtractTextFromPhoto?: (photo: ProcessedImage) => void;
+  onEditPhoto?: (photo: ProcessedImage) => void;
 }
 
 export const GalleryModal: React.FC<GalleryModalProps> = ({
@@ -34,6 +36,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   onSelectPhotoForPrice,
   onAttachPhotoToChat,
   onExtractTextFromPhoto,
+  onEditPhoto,
 }) => {
   const [isDark, setIsDark] = useState<boolean>(themeManager.isDark());
   const [photos, setPhotos] = useState<IndexedGalleryPhoto[]>(() =>
@@ -372,16 +375,36 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                       {photo.displayName}
                     </p>
 
-                    <div className="pt-1 border-t border-white/10">
+                    <div className="pt-1 border-t border-white/10 flex items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => handleSelectPhoto(photo)}
-                        className="w-full py-2 px-3 rounded-xl liquid-send-btn text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-md hover:scale-[1.02] active:scale-[0.98] transition-transform"
+                        className="flex-1 py-2 px-2.5 rounded-xl liquid-send-btn text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-md hover:scale-[1.02] active:scale-[0.98] transition-transform min-w-0"
                         title="Set this photo in chat and ask anything"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Select & Set Photo</span>
+                        <span className="truncate">Select</span>
                       </button>
+                      {onEditPhoto && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundEffects.play('click');
+                            const proc = convertToProcessedImage(photo);
+                            onClose();
+                            onEditPhoto(proc);
+                          }}
+                          className={`py-2 px-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer shrink-0 ${
+                            isDark
+                              ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
+                              : 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                          }`}
+                          title="Open in Photo Editor Studio"
+                        >
+                          <Wand2 className="w-3.5 h-3.5 shrink-0" />
+                          <span>Edit</span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -462,6 +485,21 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                 <CheckCircle2 className="w-4 h-4" />
                 <span>Select & Set in Chat</span>
               </button>
+              {onEditPhoto && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const proc = convertToProcessedImage(selectedPhoto);
+                    setSelectedPhoto(null);
+                    onClose();
+                    onEditPhoto(proc);
+                  }}
+                  className="py-2.5 px-3 rounded-2xl border border-emerald-500/40 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Wand2 className="w-4 h-4" />
+                  <span>Edit Photo</span>
+                </button>
+              )}
               {onExtractTextFromPhoto && (
                 <button
                   type="button"

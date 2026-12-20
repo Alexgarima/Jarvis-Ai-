@@ -9,6 +9,7 @@ import android.app.SearchManager;
 import android.app.role.RoleManager;
 import android.content.ComponentName;
 import android.content.ContentUris;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -25,6 +26,7 @@ import android.media.PlaybackParams;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.PowerManager;
 import android.provider.AlarmClock;
 import android.provider.ContactsContract;
@@ -4172,6 +4174,95 @@ public class MainActivity extends BridgeActivity {
                 return true;
             } catch (Exception e) {
                 return false;
+            }
+        }
+
+        @JavascriptInterface
+        public String saveEditedPhotoToGallery(final String base64DataUrl, final String fileName) {
+            JSONObject res = new JSONObject();
+            try {
+                if (base64DataUrl == null || base64DataUrl.trim().isEmpty()) {
+                    res.put("success", false);
+                    res.put("details", "Empty photo payload.");
+                    return res.toString();
+                }
+                String cleanB64 = base64DataUrl.trim();
+                String mimeType = "image/jpeg";
+                int commaIdx = cleanB64.indexOf(',');
+                if (commaIdx >= 0) {
+                    String header = cleanB64.substring(0, commaIdx).toLowerCase(Locale.ROOT);
+                    if (header.contains("image/png")) {
+                        mimeType = "image/png";
+                    }
+                    cleanB64 = cleanB64.substring(commaIdx + 1);
+                }
+                byte[] imageBytes = Base64.decode(cleanB64, Base64.DEFAULT);
+                if (imageBytes == null || imageBytes.length < 64) {
+                    res.put("success", false);
+                    res.put("details", "Invalid image data.");
+                    return res.toString();
+                }
+                String safeName = (fileName != null && !fileName.trim().isEmpty())
+                        ? fileName.trim().replaceAll("[^a-zA-Z0-9._-]", "_")
+                        : ("jarvis_edit_" + System.currentTimeMillis() + ("image/png".equals(mimeType) ? ".png" : ".jpg"));
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.Images.Media.DISPLAY_NAME, safeName);
+                    values.put(MediaStore.Images.Media.MIME_TYPE, mimeType);
+                    values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/JARVIS");
+                    values.put(MediaStore.Images.Media.IS_PENDING, 1);
+
+                    Uri collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+                    Uri itemUri = getContentResolver().insert(collection, values);
+                    if (itemUri == null) {
+                        res.put("success", false);
+                        res.put("details", "MediaStore entry create nahi ho paayi.");
+                        return res.toString();
+                    }
+                    try (OutputStream out = getContentResolver().openOutputStream(itemUri)) {
+                        if (out == null) {
+                            throw new IllegalStateException("Output stream unavailable.");
+                        }
+                        out.write(imageBytes);
+                        out.flush();
+                    }
+                    values.clear();
+                    values.put(MediaStore.Images.Media.IS_PENDING, 0);
+                    getContentResolver().update(itemUri, values, null, null);
+                    res.put("success", true);
+                    res.put("uri", itemUri.toString());
+                    res.put("fileName", safeName);
+                    res.put("details", "Edited photo Pictures/JARVIS Gallery mein save ho gaya!");
+                    return res.toString();
+                } else {
+                    File picturesDir = new File(
+                            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
+                            "JARVIS"
+                    );
+                    if (!picturesDir.exists()) {
+                        picturesDir.mkdirs();
+                    }
+                    File outFile = new File(picturesDir, safeName);
+                    try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                        fos.write(imageBytes);
+                        fos.flush();
+                    }
+                    Intent scanIntent = new Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE);
+                    scanIntent.setData(Uri.fromFile(outFile));
+                    sendBroadcast(scanIntent);
+                    res.put("success", true);
+                    res.put("uri", Uri.fromFile(outFile).toString());
+                    res.put("fileName", safeName);
+                    res.put("details", "Edited photo Pictures/JARVIS mein save ho gaya!");
+                    return res.toString();
+                }
+            } catch (Throwable e) {
+                try {
+                    res.put("success", false);
+                    res.put("details", e.getMessage() != null ? e.getMessage() : "Gallery save failed.");
+                } catch (Exception ignored) {}
+                return res.toString();
             }
         }
 

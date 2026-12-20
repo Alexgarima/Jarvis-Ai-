@@ -12,6 +12,8 @@ import {
   RotateCcw,
   Maximize2,
   Minimize2,
+  Download,
+  Smartphone,
 } from 'lucide-react';
 import { DynamicFeatureSpec, dynamicFeatureManager } from '../modules/DynamicFeatureManager';
 import { useLiquidTheme } from '../utils/liquidGlass';
@@ -23,7 +25,7 @@ interface DynamicWidgetModalProps {
   onRunWorkflow?: (prompt: string) => void;
 }
 
-function buildSandboxedWidgetHtml(rawHtml: string): string {
+export function buildSandboxedWidgetHtml(rawHtml: string): string {
   const cspMeta =
     `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none';" />`;
   const cleaned = String(rawHtml || '')
@@ -42,6 +44,30 @@ function buildSandboxedWidgetHtml(rawHtml: string): string {
   return `<!DOCTYPE html><html><head>${cspMeta}</head><body>${cleaned}</body></html>`;
 }
 
+export function downloadDynamicFeatureHtml(feature: DynamicFeatureSpec): boolean {
+  if (!feature?.widgetHtml || typeof document === 'undefined') return false;
+  try {
+    const html = buildSandboxedWidgetHtml(feature.widgetHtml);
+    const slug =
+      String(feature.name || 'jarvis-app')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || 'jarvis-app';
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${slug}.html`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export const DynamicWidgetModal: React.FC<DynamicWidgetModalProps> = ({
   feature,
   onClose,
@@ -49,11 +75,21 @@ export const DynamicWidgetModal: React.FC<DynamicWidgetModalProps> = ({
 }) => {
   const { isDark } = useLiquidTheme();
   const [showCode, setShowCode] = useState(false);
+  const [showInstallGuide, setShowInstallGuide] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [downloaded, setDownloaded] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
   const [isExpanded, setIsExpanded] = useState(false);
 
   if (!feature) return null;
+
+  const handleDownloadHtml = () => {
+    if (downloadDynamicFeatureHtml(feature)) {
+      soundEffects.play('confirm');
+      setDownloaded(true);
+      setTimeout(() => setDownloaded(false), 2000);
+    }
+  };
 
   const handleCopyCode = async () => {
     try {
@@ -127,6 +163,19 @@ export const DynamicWidgetModal: React.FC<DynamicWidgetModalProps> = ({
           <div className="flex items-center gap-1.5 shrink-0">
             {feature.widgetHtml && (
               <>
+                <button
+                  type="button"
+                  onClick={handleDownloadHtml}
+                  className={`h-9 px-2.5 rounded-xl border text-xs font-medium flex items-center gap-1 cursor-pointer shrink-0 ${
+                    isDark
+                      ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300 hover:bg-emerald-500/25'
+                      : 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100'
+                  }`}
+                  title="Download standalone HTML file"
+                >
+                  {downloaded ? <Check className="w-3.5 h-3.5" /> : <Download className="w-3.5 h-3.5" />}
+                  <span className="hidden sm:inline">{downloaded ? 'Saved' : 'Download .html'}</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -256,21 +305,35 @@ export const DynamicWidgetModal: React.FC<DynamicWidgetModalProps> = ({
             </div>
           </div>
 
-          {/* Expandable Inspect Code */}
+          {/* Expandable Install Guide & Inspect Code */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => setShowCode((v) => !v)}
-                className={`px-3 py-2 rounded-xl border text-xs font-medium flex items-center gap-2 cursor-pointer ${
-                  isDark
-                    ? 'bg-[#0b1814] border-white/10 text-emerald-300 hover:border-emerald-400/50'
-                    : 'bg-white border-slate-200 text-emerald-700 hover:border-emerald-500'
-                }`}
-              >
-                <Code2 className="w-3.5 h-3.5" />
-                <span>{showCode ? 'Hide Generated TypeScript Code' : 'Inspect Generated TypeScript Code'}</span>
-              </button>
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <div className="flex items-center flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowInstallGuide((v) => !v)}
+                  className={`px-3 py-2 rounded-xl border text-xs font-medium flex items-center gap-2 cursor-pointer ${
+                    isDark
+                      ? 'bg-[#0b1814] border-white/10 text-amber-300 hover:border-amber-400/50'
+                      : 'bg-white border-slate-200 text-amber-700 hover:border-amber-500'
+                  }`}
+                >
+                  <Smartphone className="w-3.5 h-3.5" />
+                  <span>{showInstallGuide ? 'Hide Install Guide' : 'Phone par Install Kaise Karein'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowCode((v) => !v)}
+                  className={`px-3 py-2 rounded-xl border text-xs font-medium flex items-center gap-2 cursor-pointer ${
+                    isDark
+                      ? 'bg-[#0b1814] border-white/10 text-emerald-300 hover:border-emerald-400/50'
+                      : 'bg-white border-slate-200 text-emerald-700 hover:border-emerald-500'
+                  }`}
+                >
+                  <Code2 className="w-3.5 h-3.5" />
+                  <span>{showCode ? 'Hide Generated TypeScript Code' : 'Inspect Generated TypeScript Code'}</span>
+                </button>
+              </div>
 
               {showCode && (
                 <button
@@ -287,6 +350,31 @@ export const DynamicWidgetModal: React.FC<DynamicWidgetModalProps> = ({
                 </button>
               )}
             </div>
+
+            {showInstallGuide && (
+              <div
+                className={`p-3.5 rounded-2xl border text-xs space-y-2 leading-relaxed ${
+                  isDark
+                    ? 'bg-[#050b09]/90 border-amber-500/25 text-slate-300'
+                    : 'bg-amber-50/60 border-amber-200 text-slate-700'
+                }`}
+              >
+                <div className="font-semibold text-amber-400">
+                  {feature.name} — Real Install / Export Options
+                </div>
+                <ol className="list-decimal pl-4 space-y-1.5">
+                  <li>
+                    <strong>Instant Run:</strong> JARVIS ke andar yahin live run hota hai (voice triggers se bhi khulta hai).
+                  </li>
+                  <li>
+                    <strong>Standalone File / Chrome Shortcut:</strong> Upar <strong>Download .html</strong> dabayein → phone par Chrome mein kholein → <strong>⋮ → Add to Home screen / Install app</strong> karein.
+                  </li>
+                  <li>
+                    <strong>Separate Android .apk:</strong> Web sandbox seedhe APK sign nahi karta; alag APK ke liye <strong>Copy Code</strong> karke Capacitor / Android Studio / GitHub Actions workflow se build karein.
+                  </li>
+                </ol>
+              </div>
+            )}
 
             {showCode && (
               <pre

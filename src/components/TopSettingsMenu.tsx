@@ -25,6 +25,7 @@ import {
   Package,
   Terminal,
   Layers,
+  Wand2,
 } from 'lucide-react';
 import { User as FirebaseUser } from 'firebase/auth';
 import { CustomEmailUser, authManager } from '../modules/AuthManager';
@@ -56,6 +57,7 @@ interface TopSettingsMenuProps {
   onOpenTerminal?: () => void;
   onOpenAstrologer?: () => void;
   onAttachPhoto?: () => void;
+  onOpenPhotoEditor?: () => void;
   onUploadDocument?: () => void;
   currentUser: FirebaseUser | CustomEmailUser | null;
   userName: string;
@@ -91,6 +93,7 @@ export const TopSettingsMenu: React.FC<TopSettingsMenuProps> = ({
   onOpenVault,
   onOpenLiveCaptions,
   onAttachPhoto,
+  onOpenPhotoEditor,
   onUploadDocument,
   currentUser,
   userName,
@@ -265,6 +268,27 @@ export const TopSettingsMenu: React.FC<TopSettingsMenuProps> = ({
                 <span className={`text-sm font-medium truncate ${textPrimary}`}>
                   Attach Photo
                 </span>
+              </button>
+            )}
+
+            {onOpenPhotoEditor && (
+              <button
+                type="button"
+                onClick={() => handleAction(onOpenPhotoEditor)}
+                className={`w-full min-h-[46px] px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left transition-colors cursor-pointer ${rowHover}`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <Wand2 className="w-[18px] h-[18px] shrink-0 text-[#10a37f]" />
+                  <div className="min-w-0">
+                    <span className={`text-sm font-medium block truncate ${textPrimary}`}>
+                      Photo Editor Studio
+                    </span>
+                    <span className={`text-[11px] block truncate ${textMuted}`}>
+                      Offline filters, crop, text &amp; draw
+                    </span>
+                  </div>
+                </div>
+                <ChevronRight className={`w-4 h-4 shrink-0 ${textMuted}`} />
               </button>
             )}
 

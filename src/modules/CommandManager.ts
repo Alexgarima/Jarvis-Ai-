@@ -8,6 +8,12 @@ import { webSearchLinkManager } from './WebSearchLinkManager';
 import { liveVoiceSessionManager } from './LiveVoiceSessionManager';
 
 class CommandManager {
+  private hasInstagramMention(input: string): boolean {
+    return /(?:\b(?:instagram|instgram|insatgram|instagarm|insta|ig)\b|इंस्टाग्राम|इंस्टा)/i.test(
+      String(input || '')
+    );
+  }
+
   private normalizeHindiAndTypos(input: string): string {
     return String(input || '')
       .replace(/नोटिफिकेशंस|नोटिफिकेशन|नोटीफिकेशन|सूचना/g, ' notification ')
@@ -794,8 +800,7 @@ class CommandManager {
         lower.includes('message') ||
         lower.includes('msg')) &&
       !lower.includes('whatsapp') &&
-      !lower.includes('instagram') &&
-      !lower.includes('insta') &&
+      !this.hasInstagramMention(lower) &&
       !lower.includes('notification') &&
       !lower.includes('all app') &&
       !lower.includes('sabhi app');
@@ -940,7 +945,7 @@ class CommandManager {
       if (lower.includes('phonepe') || lower.includes('phone pe')) mentionedApps.push('PhonePe');
       if (lower.includes('gpay') || lower.includes('google pay')) mentionedApps.push('Google Pay');
       if (lower.includes('whatsapp')) mentionedApps.push('WhatsApp');
-      if (lower.includes('instagram') || lower.includes('insta')) mentionedApps.push('Instagram');
+      if (this.hasInstagramMention(lower)) mentionedApps.push('Instagram');
       if (lower.includes('youtube')) mentionedApps.push('YouTube');
       if (lower.includes('gmail')) mentionedApps.push('Gmail');
 
@@ -1456,8 +1461,7 @@ class CommandManager {
     const isImplicitYouTubeVideoPlay =
       !isInformationalSocialQuestion &&
       !lower.includes('whatsapp') &&
-      !lower.includes('instagram') &&
-      !lower.includes('insta') &&
+      !this.hasInstagramMention(lower) &&
       !lower.includes('call') &&
       !lower.includes('phone') &&
       /\b(?:pahla|pehla|pahli|pehli|first|1st|top|latest|new|naya)(?:\s+wala|\s+wali)?\s+video\s+(?:play|chalao|chalana|bajao|laga)/i.test(
@@ -1559,13 +1563,7 @@ class CommandManager {
         lower.includes('unfollow'));
 
     if (
-      (!isInformationalSocialQuestion &&
-        (lower.includes('instagram') ||
-          lower.includes('instgram') ||
-          lower.includes('insatgram') ||
-          lower.includes('instagarm') ||
-          lower.includes('insta') ||
-          /\big\b/i.test(lower))) ||
+      (!isInformationalSocialQuestion && this.hasInstagramMention(lower)) ||
       isImplicitInstagramFollow
     ) {
       const userMatch = rawText.match(/@([a-zA-Z0-9._]+)/);
@@ -1785,7 +1783,8 @@ class CommandManager {
     // 3. WhatsApp: Read Notifications / Open & Check Unread Messages / Search Contact & Send Message
     // Never hijack informational questions ("error message", "instagram message request", "birthday message likho")
     const isNonWhatsappMsgQuestion =
-      /\b(?:instagram|insta|gmail|email|error|warning|alert|birthday|shayari|status|caption|essay|speech|template|backup|recover|restore|delete|ban|unban|hack|setting|settings|privacy|meaning|kya\s*hota)\b/i.test(
+      this.hasInstagramMention(lower) ||
+      /\b(?:gmail|email|error|warning|alert|birthday|shayari|status|caption|essay|speech|template|backup|recover|restore|delete|ban|unban|hack|setting|settings|privacy|meaning|kya\s*hota)\b/i.test(
         lower
       ) ||
       (/\b(?:kaise|kyun|kyu|what|how|why)\b/i.test(lower) &&
@@ -2040,9 +2039,10 @@ class CommandManager {
     }
 
     const isCodingOrConceptualPrompt =
-      /\b(?:python|javascript|typescript|java|c\+\+|html|css|sql|bash|script|code|program|function|algorithm|snippet|syntax|tutorial|example|difference\s+between|explain|short\s+answer|summary|meaning|definition|what\s+is|why\s+is|how\s+(?:does|to)|previously|last\s+question|pichla\s+sawaal|quantum|artificial\s+intelligence)\b/i.test(
+      (/\b(?:python|javascript|typescript|java|c\+\+|html|css|sql|bash|script|code|program|function|algorithm|snippet|syntax|tutorial|example|difference\s+between|explain|short\s+answer|summary|meaning|definition|what\s+is|why\s+is|how\s+(?:does|to)|previously|last\s+question|pichla\s+sawaal|quantum|artificial\s+intelligence|install|banao|bnao|bnado|bna\s*do|bana\s*do|build|create|fps|performance)\b/i.test(
         lower
-      ) && !/\b(?:open|kholo|khol\s+do|launch|chalu\s*karo)\b/i.test(lower);
+      ) && !/\b(?:open|kholo|khol\s+do|launch|chalu\s*karo)\b/i.test(lower)) ||
+      /\b(?:app|tool|widget|feature|game)\s+(?:banao|bnao|bnado|bna\s*do|bana\s*do|build|create|install)\b/i.test(lower);
 
     if (
       !isCodingOrConceptualPrompt &&
@@ -2273,7 +2273,13 @@ class CommandManager {
     // - "Jarvis Messages खोलो"
     // - "Jarvis Contacts खोलो"
     // - "Jarvis [Any App] खोलो"
+    const hasAppBuildOrInstallIntent =
+      /\b(?:banao|bnao|bnado|bna\s*do|bana\s*do|bana\s*de|bna\s*de|build|create|code|install\s+(?:kese|kaise|karna|karu|karun)|tarika\s+batao|kaise\s+install|kese\s+install|fps\s+increase|battery\s+performance)\b/i.test(
+        lower
+      );
+
     const hasOpenIntent =
+      !hasAppBuildOrInstallIntent &&
       /\b(?:open|kholo|chalu\s+karo|launch)\b/i.test(lower) &&
       !/\b(?:search|find|dhoondo|dhundo|khojo|profile|account|call|message|msg)\b/i.test(lower) &&
       !lower.includes('lock') &&
@@ -2287,7 +2293,8 @@ class CommandManager {
         .replace(/\s+/g, ' ')
         .trim();
 
-      if (extractedAppName) {
+      const appWordCount = extractedAppName ? extractedAppName.split(/\s+/).length : 0;
+      if (extractedAppName && appWordCount <= 4) {
         const known = appManager.findAppByName(extractedAppName);
         if (known) {
           const { intent, deepLink } = appManager.buildActionIntent(known.id, 'open');

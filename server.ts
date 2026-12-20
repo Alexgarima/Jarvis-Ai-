@@ -384,7 +384,8 @@ PERSONALITY, LANGUAGE & CONVERSATIONAL CRAFT:
   - **Conceptual explanations & comparisons**: Use intuitive real-world analogies, clean Markdown headings, bullet points, or a comparison table when helpful.
   - **Master Coding & Engineering**: You are a world-class polyglot software & game engineer. Whenever asked to write code (Python, TypeScript, JS, Java, C++, SQL, HTML5 Canvas/WebGL, shaders, algorithms, or debugging), ALWAYS provide clean, modular, production-ready, zero-placeholder complete code inside fenced Markdown code blocks (\`\`\`python ... \`\`\`) plus clear architectural notes. If asked to build a playable game inside JARVIS ("ek realistic game banao"), JARVIS compiles and verifies it in the Terminal & Playable Preview Sandbox. NEVER refuse coding requests or open an unrelated device app instead.
   - **Follow-ups & history references**: Carefully check conversation history and answer accurately using those exact prior messages.
-  - **Honesty**: Never claim to have searched the web or executed a phone action when you didn't.
+  - **Honesty & Zero Fake Work**: Never claim to have searched the web or executed a phone action when you didn't. NEVER fabricate fake hardware boosts, fake "thermal throttle bypass", fake "CPU/RAM max priority", fake FPS/ping injectors, or fake root/APK outputs. Always clearly separate what works directly in browser/HTML vs what requires native Android settings, ADB, or Capacitor/Android Studio.
+  - **App Building & Installation Guidance**: Whenever you help build an app/widget/game or code module, always include brief, honest **"Install Kaise Karein"** steps (running immediately via Launch, downloading standalone HTML for Chrome Add to Home Screen, or building a real Android \`.apk\` via Capacitor / Android Studio / GitHub Actions).
 
 LONG-TERM MEMORY PERSONALIZATION & AUTO-EXTRACTION:
 - If "[USER LONG-TERM MEMORIES]" are provided in the prompt, use them naturally when relevant without reading out the whole list unless asked.
@@ -427,6 +428,7 @@ RESPONSE STYLE & ACCURACY:
 - Casual/emotional/short questions: reply warmly in 2–4 natural, expressive sentences.
 - Explanations & comparisons: use clear analogies, Markdown headings/bullets/tables.
 - Coding requests: return clean, working fenced code blocks directly.
+- Zero Fake Work: NEVER invent fake OS/hardware hacks ("thermal bypass", "CPU priority override", fake FPS boosters). State real Android/Vivo/ADB capabilities honestly, and include brief "Install Kaise Karein" steps whenever building an app or tool.
 - Output clean, natural Markdown directly (do NOT wrap the response in JSON).`
     : `You are Jarvis, Mohit's mature, intelligent, warm, and witty male (Boy) personal AI companion and Android assistant.
 You speak Hindi, Hinglish, and English naturally — understanding incomplete sentences, casual spelling mistakes, voice-transcription typos, and multi-turn conversation context smoothly.
@@ -446,6 +448,7 @@ RESPONSE STYLE & ACCURACY:
 - Short/direct questions (or "short answer" requests): answer in 2–4 crisp, clear sentences without padding.
 - Explanations & comparisons (e.g., Quantum Computing in simple Hindi, RAM vs ROM): use clear everyday analogies, clean Markdown headings, bullet points, or a Markdown table where appropriate.
 - Coding requests (e.g., "Show a Python calculator script", algorithms, WebGL, debugging): act as a senior systems & game engineer — immediately return complete, modular, zero-stub working code inside fenced code blocks (\`\`\`python ... \`\`\`) plus brief practical notes.
+- Zero Fake Work & Install Guidance: NEVER fake OS-level GPU/CPU/thermal/ping hacks. Be 100% honest about real Android/Vivo/ADB methods vs HTML/JS widgets, and always explain clearly how the user can run/install any app or tool you build.
 - Output clean, natural Markdown directly (do NOT wrap the response in JSON).`;
 }
 
@@ -966,14 +969,12 @@ async function enrichResponseWithYouTubeVideo(
     return data;
   }
 
+  const hasInstagramWordServer =
+    /(?:\b(?:instagram|instgram|insatgram|instagarm|insta|ig)\b|इंस्टाग्राम|इंस्टा)/i.test(lowerPrompt);
+
   const isInstagramPrompt =
     !isInformationalHowToQuestion &&
-    (lowerPrompt.includes('instagram') ||
-      lowerPrompt.includes('instgram') ||
-      lowerPrompt.includes('insatgram') ||
-      lowerPrompt.includes('instagarm') ||
-      lowerPrompt.includes('insta') ||
-      /\big\b/i.test(lowerPrompt));
+    hasInstagramWordServer;
 
   const isActionInstagram =
     !isInformationalHowToQuestion &&
@@ -1867,14 +1868,18 @@ app.post('/api/auth/verify-otp', (_req: Request, res: Response) => {
 
 function selectThinkingLevel(prompt: string, hasImage: boolean): ThinkingLevel {
   if (hasImage) return ThinkingLevel.MEDIUM;
-  const lower = String(prompt || '').toLowerCase();
+  const lower = String(prompt || '').toLowerCase().trim();
   const isDeepReasoning =
-    /\b(?:system\s+design|architecture|debug\s+deep|step[\s-]by[\s-]step|prove|proof|derive|optimization|time\s+complexity|in[\s-]depth|roadmap|trade[\s-]?offs?)\b/i.test(
+    /\b(?:system\s+design|architecture|debug\s+deep|step[\s-]by[\s-]step|prove|proof|derive|optimization|optimize|time\s+complexity|in[\s-]depth|roadmap|trade[\s-]?offs?|fps|frame\s*rate|frame\s*time|latency|thermal|throttl|deep\s+level|deeply|sochkar|advance|advanced|real\s+me|no\s+fake|banao|bnao|bnado|build\s+(?:an?\s+)?app|create\s+(?:an?\s+)?app)\b/i.test(
       lower
-    );
+    ) ||
+    (lower.length >= 130 &&
+      /\b(?:kaise|kese|kyu|kyon|compare|difference|performance|battery|install|code|script|game|app|fix|solve|problem)\b/i.test(
+        lower
+      ));
   if (isDeepReasoning) return ThinkingLevel.HIGH;
   const isComplexTechnical =
-    /\b(?:python|javascript|typescript|java|c\+\+|sql|script|code|program|algorithm|debug|error|compare|comparison|difference\s+between|detailed|detail\s+mein|explain|samjhao)\b/i.test(
+    /\b(?:python|javascript|typescript|java|c\+\+|sql|script|code|program|algorithm|debug|error|compare|comparison|difference\s+between|detailed|detail\s+mein|explain|samjhao|tarika|install\s+kaise|install\s+kese)\b/i.test(
       lower
     );
   if (isComplexTechnical) return ThinkingLevel.MEDIUM;
@@ -7198,7 +7203,7 @@ function generateHeuristicSessionTitle(commands: string[]): string {
     }
     return 'YouTube Video Playback';
   }
-  if (lower.includes('instagram') || lower.includes('insta')) {
+  if (/\b(?:instagram|instgram|insatgram|instagarm|insta|ig)\b/i.test(lower)) {
     const userMatch = joined.match(/@([a-zA-Z0-9._]+)/);
     if (userMatch) return `Instagram · @${userMatch[1]}`;
     return 'Instagram Profile & DM';
@@ -8248,17 +8253,13 @@ function generateLocalJarvisResponse(
 
   // 2. Instagram commands (only actionable open/follow/DM, never informational how-to questions)
   const isInstagramInfoQuestion =
-    /\b(?:kaise|kyun|kya|kahan|kab|how|why|what|where|when|tips|trick|setting|settings|privacy|request|requests|password|recover|hacked|ban)\b/i.test(
+    /\b(?:kaise|kese|kyun|kya|kahan|kab|how|why|what|where|when|tips|trick|setting|settings|privacy|request|requests|password|recover|hacked|ban|install)\b/i.test(
       p
     ) && !/\b(?:kholo|open|launch|follow\s+karo|dm\s+bhejo|message\s+bhejo)\b/i.test(p);
 
   if (
     !isInstagramInfoQuestion &&
-    (p.includes('instagram') ||
-      p.includes('instgram') ||
-      p.includes('insatgram') ||
-      p.includes('instagarm') ||
-      p.includes('insta'))
+    /(?:\b(?:instagram|instgram|insatgram|instagarm|insta|ig)\b|इंस्टाग्राम|इंस्टा)/i.test(p)
   ) {
     const cleanedQ = cleanInstagramQueryServer(prompt);
     const matchedCurated = CURATED_INSTAGRAM_PROFILES.find((item) =>
@@ -9335,14 +9336,16 @@ Requirements:
 4. Also provide clean reference TypeScript code in "generatedTsCode", natural Hinglish spokenResponse starting with "Done Boss," and Markdown displayText.
 5. Set "executionKind" to "interactive_widget" unless the request is purely a multi-step prompt workflow ("prompt_workflow").
 6. Provide 2-4 intuitive lowercase Hinglish/English voice triggers in "triggers".
-7. Never mention OpenAI, GPT, ChatGPT, Gemini, or Google AI inside spokenResponse or UI labels.`,
+7. Never mention OpenAI, GPT, ChatGPT, Gemini, or Google AI inside spokenResponse or UI labels.
+8. STRICT ZERO FAKE WORK RULE: NEVER build fake system/game/hardware hacks (such as fake "thermal throttle bypass", "CPU priority set to maximum", "shader compression", "fake FPS unlocker", "fake RAM cleaner", or fake "latency reducer" toggles). If asked about BGMI/game FPS, latency, thermal, or battery performance, build an honest, genuinely working tool (for example a real requestAnimationFrame live FPS & frame-time ms meter, sensitivity/HUD calculator, and verified Android/Vivo Game Mode & ADB diagnostic steps) and clearly state hardware/OS limits.
+9. INSTALLATION GUIDANCE: Include a short "📲 Install Kaise Karein" section inside displayText explaining how to run it via Launch, export via Download .html for Chrome Home Screen, or compile an Android .apk via Capacitor/Android Studio.`,
                 },
               ],
             },
           ],
           config: {
             systemInstruction:
-              'You are J.A.R.V.I.S. Autonomous Feature Engineer. You write complete, bug-free, zero-dependency interactive HTML/CSS/JS sandbox widgets (never skipping operator buttons or controls) and TypeScript reference modules that run immediately inside JARVIS.',
+              'You are J.A.R.V.I.S. Autonomous Feature Engineer. You write complete, bug-free, zero-dependency, 100% honest interactive HTML/CSS/JS sandbox widgets (never faking hardware/OS overrides and never skipping controls) and TypeScript reference modules that run immediately inside JARVIS.',
             responseMimeType: 'application/json',
             responseSchema: {
               type: Type.OBJECT,
@@ -9369,7 +9372,7 @@ Requirements:
               required: ['spokenResponse', 'displayText', 'feature'],
             },
           },
-        });
+        }, selectThinkingLevel(cleanReq, false), 26000);
 
         const sanitizeWidgetHtmlServer = (rawHtml: string): string => {
           const cspMeta =
@@ -9541,6 +9544,22 @@ Requirements:
           builtBy: 'offline-template',
           widgetHtml: `<!DOCTYPE html><html><body style="margin:0;background:#050b09;color:#ecfdf5;font-family:system-ui,sans-serif;padding:20px;box-sizing:border-box;"><div style="background:#0b1814;border:1px solid rgba(16,185,129,0.35);border-radius:20px;padding:20px;max-width:340px;margin:0 auto;"><h3 style="margin:0 0 12px;color:#34d399;">Bill Splitter</h3><label style="font-size:12px;color:#94a3b8;">Total Amount (₹)</label><input id="amt" type="number" value="1200" style="width:100%;padding:10px;margin:4px 0 12px;border-radius:10px;border:1px solid #1e3a31;background:#050b09;color:#fff;box-sizing:border-box;"/><label style="font-size:12px;color:#94a3b8;">People</label><input id="ppl" type="number" value="4" style="width:100%;padding:10px;margin:4px 0 14px;border-radius:10px;border:1px solid #1e3a31;background:#050b09;color:#fff;box-sizing:border-box;"/><button onclick="split()" style="width:100%;padding:11px;border:none;border-radius:12px;background:#10b981;color:#050b09;font-weight:700;cursor:pointer;">Split Equally</button><div id="out" style="margin-top:14px;font-size:15px;font-weight:700;text-align:center;color:#fbbf24;"></div></div><script>function split(){const a=parseFloat(document.getElementById('amt').value)||0,p=Math.max(1,parseInt(document.getElementById('ppl').value)||1);document.getElementById('out').textContent='Per Person: ₹'+(a/p).toFixed(2);}split();</script></body></html>`,
           generatedTsCode: `export const splitBill = (amount: number, people: number) => amount / Math.max(1, people);`,
+        },
+      });
+    }
+
+    if (/\b(?:fps|bgmi|pubg|frame\s*rate|frame\s*time|latency|ms|smooth|lag|thermal|performance|battery)\b/i.test(lowerReq)) {
+      return res.json({
+        spokenResponse: `Done Boss! Maine "Real FPS & Game Optimization Toolkit" honest runtime module bana diya hai. Ismein fake hacks ki jagah real live FPS frame-time meter aur verified Android optimization steps hain.`,
+        displayText: `### 🛠️ Feature Auto-Coded & Installed: **Real FPS & Game Optimization Toolkit**\n\nReal \`requestAnimationFrame\` live FPS & frame-time stability meter + verified Vivo/Android optimization guide ready hai (zero fake toggles).\n\n#### 📲 Install Kaise Karein:\n1. **Launch** dabakar turant JARVIS mein chalayein.\n2. **Download .html** tap karke Chrome mein **Add to Home screen** karein.\n3. Alag \`.apk\` file ke liye **View Code** se code lekar Capacitor / Android Studio se build karein.`,
+        feature: {
+          name: 'Real FPS & Game Optimization Toolkit',
+          description: 'Honest real-time requestAnimationFrame FPS & frame-time stability meter + verified Vivo/Android & ADB optimization steps (zero fake hardware hacks).',
+          triggers: ['fps monitor', 'fps toolkit', 'game optimization'],
+          executionKind: 'interactive_widget',
+          builtBy: 'offline-template',
+          widgetHtml: `<!DOCTYPE html><html><body style="margin:0;background:#050b09;color:#ecfdf5;font-family:system-ui,sans-serif;padding:16px;box-sizing:border-box;"><div style="background:#0b1814;border:1px solid rgba(16,185,129,0.35);border-radius:20px;padding:18px;max-width:420px;margin:0 auto;"><div style="font-size:11px;letter-spacing:1.5px;color:#34d399;text-transform:uppercase;">Zero Fake Work · Real Frame Meter</div><h3 style="margin:6px 0 6px;font-size:17px;">Real FPS & Frame-Time Monitor</h3><p style="margin:0 0 12px;font-size:12px;color:#94a3b8;line-height:1.45;">WebView sandbox BGMI ki binary config ya CPU clock override nahi kar sakta; niche live display frame-pacing aur genuine Android steps hain.</p><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px;"><div style="background:#050b09;border:1px solid #1e3a31;border-radius:12px;padding:12px;text-align:center;"><div style="font-size:11px;color:#94a3b8;">Live FPS</div><div id="fps" style="font-size:30px;font-weight:700;color:#34d399;">--</div></div><div style="background:#050b09;border:1px solid #1e3a31;border-radius:12px;padding:12px;text-align:center;"><div style="font-size:11px;color:#94a3b8;">Frame Time (ms)</div><div id="ft" style="font-size:30px;font-weight:700;color:#fbbf24;">--</div></div></div><div style="font-size:12px;color:#cbd5e1;background:#050b09;border:1px solid rgba(255,255,255,0.08);border-radius:12px;padding:12px;line-height:1.55;"><strong style="color:#34d399;">Real Android Steps:</strong><br/>1. In-game Graphics: <b>Smooth</b> + supported max Frame Rate.<br/>2. Vivo Settings → <b>Ultra Game Mode</b> ON + background heavy apps close karein.<br/>3. Gaming ke time Battery Saver OFF & brightness moderate rakhein taaki heat/throttle kam ho.<br/>4. Real ADB frame stats: <code style="color:#fbbf24;">adb shell dumpsys gfxinfo com.pubg.imobile framestats</code></div></div><script>let last=performance.now(),frames=0,acc=0;function loop(now){const dt=now-last;last=now;frames++;acc+=dt;if(acc>=500){document.getElementById('fps').textContent=String(Math.round((frames*1000)/acc));document.getElementById('ft').textContent=(acc/frames).toFixed(1);frames=0;acc=0;}requestAnimationFrame(loop);}requestAnimationFrame(loop);</script></body></html>`,
+          generatedTsCode: `// Honest Frame-Time Monitor + Genuine Android Game Optimization Guide\nexport interface FrameSample { fps: number; frameTimeMs: number; }`,
         },
       });
     }

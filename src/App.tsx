@@ -12,6 +12,7 @@ import {
   ScanText,
   Square,
   Terminal,
+  Wand2,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -46,7 +47,12 @@ import { terminalManager } from './modules/TerminalManager';
 import { audioFocusManager } from './modules/AudioFocusManager';
 import { incomingCallAssistantManager } from './modules/IncomingCallAssistantManager';
 import { liveVoiceSessionManager } from './modules/LiveVoiceSessionManager';
-import { probeServerHealth, syncRemoteOriginToNative } from './utils/apiOrigin';
+import {
+  hasCustomApiOriginOverride,
+  isNativeWebViewContext,
+  probeServerHealth,
+  syncRemoteOriginToNative,
+} from './utils/apiOrigin';
 import { ProcessedImage, processImageFile } from './utils/imageUtils';
 import { resolveFullSpokenText } from './utils/speechText';
 
@@ -81,6 +87,7 @@ import {
   PermissionRequestConfig,
 } from './components/PermissionPromptModal';
 import { PermissionsModal } from './components/PermissionsModal';
+import { PhotoEditorModal } from './components/PhotoEditorModal';
 import { PrivacyDashboardModal } from './components/PrivacyDashboardModal';
 import { ProductivityVaultModal } from './components/ProductivityVaultModal';
 import { SelfEvolutionModal } from './components/SelfEvolutionModal';
@@ -268,6 +275,9 @@ export default function App() {
   const [isStandbyOpen, setIsStandbyOpen] = useState<boolean>(false);
   const [isMusicOpen, setIsMusicOpen] = useState<boolean>(false);
   const [isGalleryOpen, setIsGalleryOpen] = useState<boolean>(false);
+  const [isPhotoEditorOpen, setIsPhotoEditorOpen] = useState<boolean>(false);
+  const [photoEditorTarget, setPhotoEditorTarget] = useState<ProcessedImage | null>(null);
+  const [photoEditorPrompt, setPhotoEditorPrompt] = useState<string | undefined>(undefined);
   const [isApkModalOpen, setIsApkModalOpen] = useState<boolean>(false);
   const [isApkStudioOpen, setIsApkStudioOpen] = useState<boolean>(false);
   const [isTerminalOpen, setIsTerminalOpen] = useState<boolean>(false);
@@ -329,6 +339,13 @@ export default function App() {
   const syncedWakeEnabledRef = useRef<boolean | null>(null);
   const tempOutsideWakeStartedRef = useRef<boolean>(false);
   const lastVoiceBannerRef = useRef<string | null>(null);
+  const photoToUseForEditorRef = useRef<ProcessedImage | null>(null);
+
+  const openPhotoEditorWith = useCallback((photo: ProcessedImage | null, prompt?: string) => {
+    setPhotoEditorTarget(photo);
+    setPhotoEditorPrompt(prompt);
+    setIsPhotoEditorOpen(true);
+  }, []);
 
   const userMeta = useMemo(() => getUserDisplayName(currentUser), [currentUser]);
   const effectiveUserName = useMemo(() => {
@@ -573,6 +590,16 @@ export default function App() {
         return;
       }
       if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+        const isDefaultApkPreviewBlocked =
+          isNativeWebViewContext() &&
+          !hasCustomApiOriginOverride() &&
+          (probe.errorType === 'auth' ||
+            probe.errorType === 'not_found' ||
+            Boolean(probe.notFoundOrAuthBlocked));
+        if (isDefaultApkPreviewBlocked) {
+          voiceManager.markNeuralTtsUnavailable(120_000);
+          return;
+        }
         setStatusNotice(
           probe.errorType === 'auth'
             ? 'AI Server authentication blocked (401/403 Auth Gate) — Settings → Connected Apps mein Server URL check karein.'
@@ -919,6 +946,13 @@ export default function App() {
         return;
       }
 
+      if (action.action === 'open_photo_editor') {
+        const target = photoToUseForEditorRef.current || null;
+        photoToUseForEditorRef.current = null;
+        openPhotoEditorWith(target, action.photoEditPrompt || action.text || undefined);
+        return;
+      }
+
       if (action.action === 'open_terminal') {
         setIsTerminalOpen(true);
         return;
@@ -1180,6 +1214,7 @@ export default function App() {
         return;
       }
 
+      photoToUseForEditorRef.current = photoToUse || null;
       chatHistoryManager.addMessage({
         sessionId: chatHistoryManager.getCurrentSessionId(),
         sender: 'user',
@@ -1401,6 +1436,7 @@ export default function App() {
         ) {
           await handleExecuteAction(aiRes.structuredAction);
         }
+        photoToUseForEditorRef.current = null;
       } catch (err: any) {
         if (shouldStreamSpeak) {
           voiceManager.abortStreamingSpeechSession();
@@ -2531,6 +2567,19 @@ export default function App() {
                   </button>
                   <button
                     type="button"
+                    onClick={() => openPhotoEditorWith(attachedPhoto, undefined)}
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-medium cursor-pointer ${
+                      isDark
+                        ? 'border-sky-500/30 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20'
+                        : 'border-sky-300 bg-sky-50 text-sky-700 hover:bg-sky-100'
+                    }`}
+                    title="Crop, filters, brightness, draw & text edit (Offline)"
+                  >
+                    <Wand2 className="w-3 h-3" />
+                    <span>Edit</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setAttachedPhoto(null)}
                     className="p-1 rounded-full hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
                     title="Remove Photo"
@@ -2645,6 +2694,19 @@ export default function App() {
                   >
                     <ImagePlus className="w-4 h-4 text-sky-400 shrink-0" />
                     <span>Photo Attach Karein</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsAttachMenuOpen(false);
+                      openPhotoEditorWith(attachedPhoto, undefined);
+                    }}
+                    className={`w-full px-3 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2.5 cursor-pointer text-left ${
+                      isDark ? 'hover:bg-white/[0.07]' : 'hover:bg-zinc-100'
+                    }`}
+                  >
+                    <Wand2 className="w-4 h-4 text-[#10a37f] shrink-0" />
+                    <span>Photo Edit Karein</span>
                   </button>
                   <button
                     type="button"
@@ -2865,6 +2927,7 @@ export default function App() {
         onOpenTerminal={() => setIsTerminalOpen(true)}
         onOpenAstrologer={() => setAstrologerState({ isOpen: true, seed: null, question: null })}
         onAttachPhoto={() => photoInputRef.current?.click()}
+        onOpenPhotoEditor={() => openPhotoEditorWith(attachedPhoto, undefined)}
         onUploadDocument={() => docInputRef.current?.click()}
         currentUser={currentUser}
         userName={effectiveUserName}
@@ -3121,6 +3184,19 @@ export default function App() {
         onExtractTextFromPhoto={(photo) => {
           void handleExtractOcrFromImage(photo.previewUrl, photo.name);
         }}
+        onEditPhoto={(photo) => openPhotoEditorWith(photo, undefined)}
+      />
+
+      <PhotoEditorModal
+        isOpen={isPhotoEditorOpen}
+        onClose={() => setIsPhotoEditorOpen(false)}
+        initialImage={photoEditorTarget}
+        initialPrompt={photoEditorPrompt}
+        onApplyToChat={(edited) => {
+          setAttachedPhoto(edited);
+          setStatusNotice('Edited photo chat mein attach ho gaya! Save ya send kar sakte hain.');
+        }}
+        onOpenGallery={() => setIsGalleryOpen(true)}
       />
 
       <DownloadApkModal

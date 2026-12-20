@@ -3,6 +3,53 @@
 const DEFAULT_REMOTE_API_ORIGIN =
   'https://ais-pre-cvqodqapa7dn2jdepckq5c-177179059689.asia-southeast1.run.app';
 
+const DEFAULT_ORIGIN_BLOCK_COOLDOWN_MS = 120_000;
+const remoteOriginBlockedUntilMap = new Map<string, number>();
+
+function normalizeOriginKey(originOrUrl?: string): string {
+  const raw = String(originOrUrl || '').trim();
+  if (!raw) return getRemoteApiOrigin().toLowerCase();
+  try {
+    if (/^https?:\/\//i.test(raw)) {
+      return new URL(raw).origin.toLowerCase();
+    }
+  } catch {}
+  return raw.replace(/\/+$/, '').toLowerCase();
+}
+
+export function markRemoteOriginBlocked(
+  originOrUrl?: string,
+  cooldownMs: number = DEFAULT_ORIGIN_BLOCK_COOLDOWN_MS
+): void {
+  const key = normalizeOriginKey(originOrUrl);
+  if (!key || key.startsWith('/')) return;
+  const duration = Math.max(5_000, Number(cooldownMs || DEFAULT_ORIGIN_BLOCK_COOLDOWN_MS));
+  remoteOriginBlockedUntilMap.set(key, Date.now() + duration);
+}
+
+export function isRemoteOriginBlocked(originOrUrl?: string): boolean {
+  const key = normalizeOriginKey(originOrUrl);
+  if (!key || key.startsWith('/')) return false;
+  const until = remoteOriginBlockedUntilMap.get(key) || 0;
+  if (until <= Date.now()) {
+    if (until > 0) remoteOriginBlockedUntilMap.delete(key);
+    return false;
+  }
+  return true;
+}
+
+export function clearRemoteOriginBlocked(originOrUrl?: string): void {
+  if (!originOrUrl) {
+    remoteOriginBlockedUntilMap.clear();
+    return;
+  }
+  remoteOriginBlockedUntilMap.delete(normalizeOriginKey(originOrUrl));
+}
+
+export function shouldSkipBlockedRemoteOrigin(): boolean {
+  return isNativeWebViewContext() && isRemoteOriginBlocked(getRemoteApiOrigin());
+}
+
 export function getDefaultRemoteApiOrigin(): string {
   return DEFAULT_REMOTE_API_ORIGIN;
 }
@@ -60,6 +107,7 @@ export function syncRemoteOriginToNative(originOverride?: string): void {
 export function setCustomApiOrigin(origin: string | null): void {
   if (typeof window === 'undefined') return;
   try {
+    clearRemoteOriginBlocked();
     const clean = String(origin || '').trim().replace(/\/+$/, '');
     if (clean && /^https?:\/\//i.test(clean)) {
       window.localStorage.setItem('jarvis_api_origin', clean);
@@ -483,6 +531,7 @@ export async function probeServerHealth(originOverride?: string): Promise<Server
       if (res.ok && ct.includes('application/json') && !redirectedToAuth) {
         const json = await res.json().catch(() => null);
         if (json && json.ok) {
+          clearRemoteOriginBlocked(url);
           const aiConfigured = json.aiConfigured !== false;
           return {
             ok: true,
@@ -523,6 +572,7 @@ export async function probeServerHealth(originOverride?: string): Promise<Server
             try {
               const json = JSON.parse(nativeRes.body || 'null');
               if (json && json.ok) {
+                clearRemoteOriginBlocked(url);
                 const aiConfigured = json.aiConfigured !== false;
                 return {
                   ok: true,
@@ -558,6 +608,10 @@ export async function probeServerHealth(originOverride?: string): Promise<Server
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  if (sawNotFoundOrAuth && /^https?:\/\//i.test(lastUrl)) {
+    markRemoteOriginBlocked(lastUrl);
   }
 
   return {

@@ -38,9 +38,13 @@ import {
   classifyApiFailure,
   getApiEndpointCandidates,
   getRemoteApiOrigin,
+  hasCustomApiOriginOverride,
   isAuthGateUrlOrBody,
+  isNativeWebViewContext,
   isRelativeEndpointAuthoritativeResponse,
+  markRemoteOriginBlocked,
   nativeHttpRequestViaBridge,
+  shouldSkipBlockedRemoteOrigin,
 } from '../utils/apiOrigin';
 
 export interface JarvisAIResponse {
@@ -97,7 +101,7 @@ class AIManager {
       }
       return 'YouTube Video Playback';
     }
-    if (lower.includes('instagram') || lower.includes('insta')) {
+    if (/\b(?:instagram|instgram|insatgram|instagarm|insta|ig)\b/i.test(lower)) {
       const userMatch = joined.match(/@([a-zA-Z0-9._]+)/);
       if (userMatch) return `Instagram · @${userMatch[1]}`;
       return 'Instagram Profile & DM';
@@ -883,6 +887,14 @@ class AIManager {
       );
     }
 
+    // Instant Photo Editor routing (works with or without an attached photo, 0ms offline)
+    if (prompt) {
+      const immediatePhotoEdit = this.tryPhotoEditorIntent(prompt, userName, !!image);
+      if (immediatePhotoEdit) {
+        return immediatePhotoEdit;
+      }
+    }
+
     // Check if this is a WhatsApp open, compose, or notification read command
     if (!image && prompt) {
       const bossTitle = userName && userName !== 'Boss' ? `Boss ${userName}` : 'Boss';
@@ -952,7 +964,7 @@ class AIManager {
           lowerPrompt
         );
       const hasBuildVerb =
-        /\b(?:banao|bana\s*do|bana\s*de|code\s*karo|code\s*kar\s*do|coding\s*karke|coding\s*kar|build|create|make|develop|design|banado|तैयार\s*करो|बनाओ)\b/i.test(
+        /\b(?:banao|bnao|bnado|bna\s*do|bana\s*do|bana\s*de|bna\s*de|code\s*karo|code\s*kar\s*do|coding\s*karke|coding\s*kar|build|create|make|develop|design|banado|तैयार\s*करो|बनाओ)\b/i.test(
           lowerPrompt
         );
       const isAutonomousGameBuild =
@@ -1012,7 +1024,46 @@ class AIManager {
         };
       }
 
-      // 0.00c. Autonomous Self-Coding Feature Builder (e.g. "Apne andar ye feature dal lo")
+      // 0.00b-term. Compound Terminal + App/Tool Build ("terminal kholo aur ... yah bnao ... install ka tarika batao")
+      const hasTerminalOpenPhrase =
+        /\bterminal\b/i.test(lowerPrompt) &&
+        /\b(?:kholo|khol\s*do|open|launch|start|chalu|dikhao)\b/i.test(lowerPrompt);
+      const wantsBuildToolInTerminal =
+        hasTerminalOpenPhrase &&
+        /\b(?:banao|bnao|bnado|bna\s*do|bana\s*do|bana\s*de|bna\s*de|bana\s*ke|bna\s*ke|bnake|build|create|code|develop|make|feature|tool|app|widget|utility)\b/i.test(
+          lowerPrompt
+        ) &&
+        !/\b(?:apk\s+(?:studio|inspector|editor)|kya\s+hai|what\s+is)\b/i.test(lowerPrompt);
+
+      if (wantsBuildToolInTerminal) {
+        terminalManager.requestOpen();
+        const built = await dynamicFeatureManager.generateAndInstallFeature(prompt, userName);
+        terminalManager.logBuiltFeature(prompt, built.feature);
+        return {
+          spokenResponse: `Maine JARVIS Terminal khol kar "${built.feature.name}" module taiyar kar diya hai. ${built.spokenResponse}`,
+          displayText: built.displayText,
+          sessionTitle: `Terminal · ${built.feature.name.slice(0, 22)}`,
+          dynamicFeatureId: built.feature.id,
+          structuredAction: {
+            app: 'JARVIS',
+            screen: 'Terminal',
+            element: 'terminal_modal',
+            text: built.feature.id,
+            action: 'open_terminal',
+            dynamicFeatureId: built.feature.id,
+            companionPersona: companionCtx.persona,
+            relationshipMode: companionCtx.relationshipMode,
+            confirmationRequired: false,
+          },
+          suggestedFollowups: [
+            built.feature.triggers?.[0] || built.feature.name,
+            'Install kese Karu is app ko',
+            'Self-Evolution Features dikhao',
+          ],
+        };
+      }
+
+      // 0.00c. Autonomous Self-Coding Feature Builder (e.g. "Apne andar ye feature dal lo" / "Mere liye app banao")
       if (dynamicFeatureManager.isSelfCodingRequest(prompt)) {
         const built = await dynamicFeatureManager.generateAndInstallFeature(prompt, userName);
         return {
@@ -1031,9 +1082,52 @@ class AIManager {
           },
           suggestedFollowups: [
             built.feature.triggers?.[0] || built.feature.name,
+            'Install kese Karu is app ko',
             'Self-Evolution Features dikhao',
-            'Apne andar ek Calculator feature dal lo',
           ],
+        };
+      }
+
+      // 0.00c-install. Built App Install / Export Help ("Install kese Karu is app ko")
+      const asksHowToInstallBuiltApp =
+        /\b(?:install|instaal|intall|download|export)\b/i.test(lowerPrompt) &&
+        /\b(?:kese|kaise|karu|karun|karna|karein|karen|tarika|tareeka|step|steps|how|method)\b/i.test(
+          lowerPrompt
+        ) &&
+        (/\b(?:is\s+app|ye\s+app|yeh\s+app|iss\s+app|this\s+app|apne\s+app|banaye|bnaye|bana\s*hua|generated|widget|tool)\b/i.test(
+          lowerPrompt
+        ) ||
+          (/\bapp\b/i.test(lowerPrompt) &&
+            !/\b(?:jarvis\s+app|play\s*store|chrome|apk\s+studio)\b/i.test(lowerPrompt) &&
+            dynamicFeatureManager.getAll().length > 0)) &&
+        !/\b(?:banao|bnao|bnado|bna\s*do|bana\s*do|bana\s*de|code\s*karo|build|create)\b/i.test(lowerPrompt);
+
+      if (asksHowToInstallBuiltApp) {
+        const latestBuiltFeature = dynamicFeatureManager.getAll()[0] || null;
+        const guide = dynamicFeatureManager.buildInstallGuideResponse(latestBuiltFeature);
+        return {
+          spokenResponse: guide.spokenResponse,
+          displayText: guide.displayText,
+          sessionTitle: latestBuiltFeature
+            ? `Install · ${latestBuiltFeature.name.slice(0, 22)}`
+            : 'App Install Guide',
+          dynamicFeatureId: latestBuiltFeature?.id,
+          structuredAction: {
+            app: 'JARVIS',
+            screen: 'DynamicFeature',
+            element: 'install_guide',
+            text: latestBuiltFeature?.id || 'install_guide',
+            action: 'none',
+            dynamicFeatureId: latestBuiltFeature?.id,
+            confirmationRequired: false,
+          },
+          suggestedFollowups: latestBuiltFeature
+            ? [
+                latestBuiltFeature.triggers?.[0] || latestBuiltFeature.name,
+                'No-Root APK Studio kholo',
+                'Self-Evolution Features dikhao',
+              ]
+            : ['Mere liye ek calculator app banao', 'No-Root APK Studio kholo'],
         };
       }
 
@@ -1190,6 +1284,9 @@ class AIManager {
         /^(?:\$|cmd\s*:|terminal\s*:|bash\s*:|sh\s*:)\s*(.+)$/i
       );
       const naturalTerminalExecMatch =
+        trimmedPrompt.match(
+          /^(?:terminal\s+(?:kholo|open\s*karo|khol\s*ke)\s+(?:aur|or|and)\s+(?:terminal\s+(?:me|mein|par|pe)\s+)?)(.+?)\s+(?:chalao|chala\s*do|run\s*karo|run\s*kr|execute\s*karo|check\s*karo|run)$/i
+        ) ||
         trimmedPrompt.match(
           /^(?:terminal\s+(?:me|mein|par|pe)\s+)(.+?)(?:\s+(?:chalao|chala\s*do|run\s*karo|run\s*kr|execute\s*karo|likho|run))?$/i
         ) ||
@@ -1439,6 +1536,18 @@ class AIManager {
         return this.getLiveTimeAndDateResponse(prompt, userName);
       }
 
+      // 0.00. Instant Math, Percentage & Deterministic Unit Calculator (0ms, works offline/APK)
+      const instantMathRes = this.tryInstantMathOrUnitResponse(prompt, userName);
+      if (instantMathRes) {
+        return instantMathRes;
+      }
+
+      // 0.00B. Photo Editor Studio Intent ("photo editor kholo", "is photo ko black and white kar do")
+      const photoEditResp = this.tryPhotoEditorIntent(prompt, userName, !!image);
+      if (photoEditResp) {
+        return photoEditResp;
+      }
+
       // 0.01. Hardware Flashlight / Torch Control
       const isTorchCommand =
         /\b(?:torch|flashlight|flaslight|camera\s*light|flash)\b/i.test(lowerPrompt) &&
@@ -1471,11 +1580,20 @@ class AIManager {
         };
       }
 
-      // 0.02. Battery Status Query
+      // 0.02. Battery Status Query (strictly scoped so FPS/app-building/optimization/settings prompts never get hijacked)
+      const promptWordCount = lowerPrompt.split(/\s+/).filter(Boolean).length;
+      const hasNonBatteryStatusTopic =
+        /\b(?:app|banao|bnao|bana|bna|build|create|code|terminal|fps|bgmi|pubg|performance|optimization|optimize|drain|jaldi|khatam|health|tips|bacha|install|tarika|tareeka|setting|settings|game|gaming|widget|tool)\b/i.test(
+          lowerPrompt
+        );
       const isBatteryQuery =
-        (/\b(?:battery|charging|charge)\b/i.test(lowerPrompt) &&
-          /\b(?:kitni|kitna|percentage|status|batao|check|level|percent|bata)\b/i.test(lowerPrompt)) ||
-        /^(?:battery\s+status|battery\s+percentage|battery\s+kitni|battery\s+check)/i.test(lowerPrompt.trim());
+        !hasNonBatteryStatusTopic &&
+        promptWordCount <= 12 &&
+        ((/\b(?:battery|charging)\b/i.test(lowerPrompt) &&
+          /\b(?:kitni|kitna|percentage|status|batao|check|level|percent|bata|hai|h)\b/i.test(lowerPrompt)) ||
+          /^(?:battery\s+status|battery\s+percentage|battery\s+kitni|battery\s+check|charging\s+status)/i.test(
+            lowerPrompt.trim()
+          ));
 
       if (isBatteryQuery) {
         const b = deviceControlManager.getBatteryState();
@@ -1543,11 +1661,16 @@ class AIManager {
         };
       }
 
-      // 0.05. Gaming Routine & BGMI Launch
+      // 0.05. Gaming Routine & BGMI Launch (never hijack FPS app builds, optimization questions, or install prompts)
+      const hasNonLaunchGamingTopic =
+        /\b(?:banao|bnao|bana|bna|build|create|code|app|terminal|fps|increase|inkrij|stable|lag|performance|battery|install|tarika|tareeka|kaise|kese|kyu|kyon|explain|fake|tips|setting|settings|monitor|toolkit|widget)\b/i.test(
+          lowerPrompt
+        );
       const isGameModeCmd =
-        (/\b(?:game\s*mode|gaming\s*mode|bgmi|battlegrounds)\b/i.test(lowerPrompt) &&
+        !hasNonLaunchGamingTopic &&
+        ((/\b(?:game\s*mode|gaming\s*mode|bgmi|battlegrounds)\b/i.test(lowerPrompt) &&
           /\b(?:on|kholo|open|chalao|start|activate|shuru)\b/i.test(lowerPrompt)) ||
-        /^(?:bgmi\s+kholo|game\s+mode|bgmi\s+chalao)/i.test(lowerPrompt.trim());
+          /^(?:bgmi\s+kholo|game\s+mode|bgmi\s+chalao)/i.test(lowerPrompt.trim()));
 
       if (isGameModeCmd) {
         const gRes = await deviceControlManager.activateGameMode();
@@ -1997,6 +2120,7 @@ class AIManager {
       // Fast-path for common knowledge, diagnostics & guidance to eliminate delay ("Analyze me time lagna")
       if (
         !options?.groundingMode &&
+        !/\b(?:app|banao|bnao|bana|bna|build|create|code|terminal|widget|tool|install|apk)\b/i.test(lowerPrompt) &&
         ((lowerPrompt.includes('battery') &&
           (lowerPrompt.includes('jaldi') || lowerPrompt.includes('drain') || lowerPrompt.includes('khatam') || lowerPrompt.includes('kyun') || lowerPrompt.includes('kyu') || lowerPrompt.includes('kam'))) ||
         ((lowerPrompt.includes('rajasthan') || lowerPrompt.includes('india') || lowerPrompt.includes('bharat')) &&
@@ -3800,6 +3924,19 @@ class AIManager {
         throw offlineErr;
       }
 
+      // Fast circuit-breaker: if APK already confirmed the default unconfigured preview origin is blocked,
+      // avoid waiting on doomed remote fetch/bridge roundtrips and answer via direct public APIs / local helpers.
+      if (shouldSkipBlockedRemoteOrigin() && !hasCustomApiOriginOverride()) {
+        const fastErr = new Error('Remote preview origin is auth-gated on APK') as Error & {
+          classifiedError?: ClassifiedClientApiError;
+        };
+        fastErr.classifiedError = classifyApiFailure({
+          status: 403,
+          redirectedToAuth: true,
+        });
+        throw fastErr;
+      }
+
       let data: JarvisAIResponse | null = null;
       let lastClassifiedError: ClassifiedClientApiError | null = null;
       let shouldSkipFallbackChat = false;
@@ -3839,7 +3976,7 @@ class AIManager {
           const onExternalAbort = () => controller.abort();
           options?.signal?.addEventListener('abort', onExternalAbort, { once: true });
           try {
-            streamTimeoutId = setTimeout(() => controller.abort(), 30000);
+            streamTimeoutId = setTimeout(() => controller.abort(), 45000);
             const res = await fetch(url, {
               method: 'POST',
               headers: {
@@ -3999,7 +4136,7 @@ class AIManager {
           }
           try {
             const controller = new AbortController();
-            const reqTimeoutMs = image?.base64 ? 32000 : 26000;
+            const reqTimeoutMs = image?.base64 ? 42000 : 38000;
             const timeoutId = setTimeout(() => controller.abort(), reqTimeoutMs);
             const onExternalAbort = () => controller.abort();
             options?.signal?.addEventListener('abort', onExternalAbort, { once: true });
@@ -4074,7 +4211,7 @@ class AIManager {
                 const nativeRes = await nativeHttpRequestViaBridge(url, {
                   method: 'POST',
                   body: payload,
-                  timeoutMs: image?.base64 ? 32000 : 26000,
+                  timeoutMs: image?.base64 ? 42000 : 38000,
                   signal: options?.signal,
                 }).catch(() => null);
                 if (nativeRes?.handled) {
@@ -4099,6 +4236,9 @@ class AIManager {
                   const nativeAuthGate =
                     nativeRes.redirectedToAuth ||
                     isAuthGateUrlOrBody(nativeRes.location || '', nativeRes.body || '');
+                  if ((nativeAuthGate || nativeRes.status === 404) && /^https?:\/\//i.test(url)) {
+                    markRemoteOriginBlocked(url);
+                  }
                   const classified = classifyApiFailure({
                     status: nativeRes.status,
                     errorType: errJson?.errorType,
@@ -4314,7 +4454,12 @@ class AIManager {
         /\b(?:friday|girlfriend|girl\s*friend|boyfriend|boy\s*friend|gf|bf|love\s*you|pyaar|pyar|mohabbat|emotion|emotions|feelings|jaan|baby|miss\s*you|mera|meri|mere|maine|mene|mujhko|mujhe|tum|tumhe|tumse|jarvis|pichh?li|pichh?la|samajh\s*rahe|mood\b.*\bkharab|what\s+did\s+i|how\s+are\s+you|kaise\s+ho|kaisi\s+ho)\b/i.test(
           prompt
         );
-      if (!offlineNow && !image && classified.type !== 'auth' && classified.type !== 'quota') {
+      const isMissingKeyOrQuota =
+        classified.code === 'AI_KEY_NOT_CONFIGURED' || classified.type === 'quota';
+      const isServerErrorTestBlocked =
+        classified.type === 'auth' && !isNativeWebViewContext() && !/Auth Gate|302/i.test(classified.userMessageHi);
+
+      if (!offlineNow && !image && !isMissingKeyOrQuota && !isServerErrorTestBlocked) {
         if (intentClassifier.isWeatherQuery(prompt.toLowerCase())) {
           const directWeather = await this.fetchDirectPublicWeatherResponse(
             prompt,
@@ -4325,14 +4470,22 @@ class AIManager {
             return this.cleanseResponse(directWeather, userName);
           }
         } else if (
+          /\b(?:news|khabar|khabrein|samachar|समाचार|खबर|headlines|taaza)\b/i.test(prompt)
+        ) {
+          const directNews = await this.fetchDirectPublicNewsResponse(userName);
+          if (directNews) {
+            return this.cleanseResponse(directNews, userName);
+          }
+        } else if (
           (classified.type === 'not_found' ||
+            classified.type === 'auth' ||
             classified.type === 'unknown' ||
             classified.type === 'timeout' ||
             classified.type === 'server') &&
           !isPersonalOrConversationalQuestion &&
-          !/\b(?:news|khabar|khabrein|samachar|समाचार|खबर|headlines)\b/i.test(prompt) &&
           (prompt.trim().endsWith('?') ||
-            /\b(?:what\s+is|who\s+is|when\s+was|where\s+is|why\s+is|how\s+(?:many|much|does)|explain|kya\s+hai|kaun\s+hai|kitne|kitna|history|capital)\b/i.test(
+            prompt.trim().split(/\s+/).length >= 2 ||
+            /\b(?:what\s+is|who\s+is|when\s+was|where\s+is|why\s+is|how\s+(?:many|much|does)|explain|kya\s+hai|kaun\s+hai|kitne|kitna|history|capital|batao|samjhao)\b/i.test(
               prompt
             ))
         ) {
@@ -4859,6 +5012,196 @@ Bharat mein sabhi platforms par **Indian Railways ka base ticket fare 100% same*
     }
   }
 
+  private async fetchDirectPublicNewsResponse(
+    userName: string = 'Boss'
+  ): Promise<JarvisAIResponse | null> {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
+    try {
+      const rssUrl = 'https://news.google.com/rss?hl=hi&gl=IN&ceid=IN:hi';
+      const nativeRes = await nativeHttpRequestViaBridge(rssUrl, {
+        method: 'GET',
+        timeoutMs: 6500,
+      }).catch(() => null);
+      if (!nativeRes?.ok || !nativeRes.body) return null;
+      const items: Array<{ title: string; link: string }> = [];
+      const itemRegex = /<item>[\s\S]*?<title>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>[\s\S]*?<link>([\s\S]*?)<\/link>/gi;
+      let m: RegExpExecArray | null;
+      while ((m = itemRegex.exec(nativeRes.body)) !== null && items.length < 6) {
+        const title = String(m[1] || '').replace(/<[^>]+>/g, '').trim();
+        const link = String(m[2] || '').trim();
+        if (title) items.push({ title, link });
+      }
+      if (items.length === 0) return null;
+      const bullets = items
+        .map((it, idx) => `${idx + 1}. **${it.title}**${it.link ? ` ([Read ↗](${it.link}))` : ''}`)
+        .join('\n');
+      const spoken = `Aaj ki top khabrein: ${items.slice(0, 3).map((x) => x.title).join('. ')}`;
+      return {
+        spokenResponse: spoken,
+        displayText: `### 📰 Aaj Ki Taaza Khabrein (${userName || 'Boss'})\n\n${bullets}\n\n> *Live RSS Headlines bina kisi remote backend website ke direct phone par fetch ki gayi hain.*`,
+        sessionTitle: 'Top Headlines',
+        sourceLinks: items.slice(0, 4).map((it) => ({
+          title: it.title.slice(0, 60),
+          url: it.link || 'https://news.google.com/?hl=hi&gl=IN',
+          platform: 'Google News',
+          linkType: 'exact_page',
+          verifiedDomain: 'news.google.com',
+        })),
+        structuredAction: {
+          app: 'JARVIS',
+          screen: 'NewsFeed',
+          element: 'direct_rss_news',
+          action: 'none',
+          confirmationRequired: false,
+        },
+        suggestedFollowups: ['Aaj ka mausam kaisa hai?', 'Photo editor kholo'],
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  private tryPhotoEditorIntent(
+    rawPrompt: string,
+    userName: string = 'Boss',
+    hasImage: boolean = false
+  ): JarvisAIResponse | null {
+    const p = String(rawPrompt || '').trim();
+    const lower = p.toLowerCase();
+    if (!p) return null;
+    const isApkOrAppBuild = /\b(?:apk|code|python|html|app\s+banao)\b/i.test(lower);
+    if (isApkOrAppBuild) return null;
+
+    const explicitOpenEditor =
+      /\b(?:photo|image|pic|picture|tasveer|selfie)\b/i.test(lower) &&
+      /\b(?:edit|editor|editing|filter|brightness|contrast|saturation|vintage|noir|black\s*(?:&|and)\s*white|b&w|crop|rotate|flip|blur|vignette|sharp|sajao|chamkao|chamka|sundar|hdr|golden)\b/i.test(
+        lower
+      );
+    const attachedEditVerb =
+      hasImage &&
+      /\b(?:edit|filter|brightness|contrast|black\s*(?:&|and)\s*white|b&w|vintage|noir|crop|rotate|flip|blur|vignette|golden|vivid|dramatic|text\s*likh)\b/i.test(
+        lower
+      );
+    if (!explicitOpenEditor && !attachedEditVerb) return null;
+
+    const spoken = hasImage
+      ? `Haan ${userName || 'Boss'}, main aapki photo Photo Editor Studio mein khol raha hoon.`
+      : `JARVIS Photo Editor Studio khol raha hoon — yahan aap bina internet ke bhi filters, brightness, crop, rotate, text aur brush edits kar sakte hain.`;
+
+    return {
+      spokenResponse: spoken,
+      displayText: `### 🎨 JARVIS Photo Editor Studio\n\n${spoken}\n\n- **Tools:** Filters (Vivid / Noir B&W / Vintage / Golden) · Brightness/Contrast/Warmth · Crop & Rotate · Brush Draw · Text Overlay · Save to Gallery`,
+      sessionTitle: 'Photo Editor Studio',
+      structuredAction: {
+        app: 'PhotoEditor',
+        screen: 'PhotoEditorStudio',
+        element: 'photo_editor_modal',
+        text: p,
+        photoEditPrompt: p,
+        action: 'open_photo_editor',
+        confirmationRequired: false,
+      },
+      suggestedFollowups: [
+        'Black and white filter lagao',
+        'Brightness badhao aur vivid karo',
+        'Gallery kholo',
+      ],
+    };
+  }
+
+  private tryInstantMathOrUnitResponse(
+    rawPrompt: string,
+    userName: string = 'Boss'
+  ): JarvisAIResponse | null {
+    const clean = String(rawPrompt || '').trim();
+    if (!clean || clean.length > 90) return null;
+    const lower = clean.toLowerCase();
+
+    // Skip questions referencing battery, time, phone numbers, years/history, or apps
+    if (
+      /\b(?:battery|time|baje|alarm|timer|reminder|call|phone|whatsapp|app|apk|pin|otp|price|rupay|rs)\b/i.test(
+        lower
+      )
+    ) {
+      return null;
+    }
+
+    // 1. Deterministic Percentage helper: "2500 ka 18%", "18% of 2500"
+    const pctHindi = lower.match(/(\d+(?:\.\d+)?)\s*(?:ka|ke|of)\s*(\d+(?:\.\d+)?)\s*(?:%|percent|pratishat)/i);
+    const pctEng = lower.match(/(\d+(?:\.\d+)?)\s*(?:%|percent|pratishat)\s*(?:of|ka)\s*(\d+(?:\.\d+)?)/i);
+    if (pctHindi || pctEng) {
+      const base = Number(pctHindi ? pctHindi[1] : pctEng![2]);
+      const pct = Number(pctHindi ? pctHindi[2] : pctEng![1]);
+      if (Number.isFinite(base) && Number.isFinite(pct)) {
+        const val = Number(((base * pct) / 100).toFixed(4));
+        const spoken = `${base} ka ${pct} percent ${val} hota hai.`;
+        return {
+          spokenResponse: spoken,
+          displayText: `### 🧮 Quick Calculation (${userName || 'Boss'})\n\n- **${pct}% of ${base}** = **${val}**\n- Total (+${pct}%): **${Number((base + val).toFixed(4))}** · Discount (-${pct}%): **${Number((base - val).toFixed(4))}**`,
+          sessionTitle: `${pct}% of ${base}`,
+          structuredAction: { app: 'JARVIS', screen: 'Calculator', element: 'math', action: 'none', confirmationRequired: false },
+        };
+      }
+    }
+
+    // 2. Deterministic fixed unit conversions (never FX rates)
+    const unitMatch = lower.match(
+      /^(\d+(?:\.\d+)?)\s*(km|kilometer|kilometers|m|meter|meters|cm|kg|gram|g|gb|mb|celsius|c|fahrenheit|f)\s+(?:to|in|mein|me|into)\s+(km|kilometer|kilometers|m|meter|meters|cm|kg|gram|g|gb|mb|celsius|c|fahrenheit|f)\b/i
+    );
+    if (unitMatch) {
+      const n = Number(unitMatch[1]);
+      const from = unitMatch[2].replace(/s$/, '');
+      const to = unitMatch[3].replace(/s$/, '');
+      let result: number | null = null;
+      if (from.startsWith('km') && to === 'm') result = n * 1000;
+      else if (from === 'm' && to.startsWith('km')) result = n / 1000;
+      else if (from === 'm' && to === 'cm') result = n * 100;
+      else if (from === 'cm' && to === 'm') result = n / 100;
+      else if (from === 'kg' && (to === 'g' || to === 'gram')) result = n * 1000;
+      else if ((from === 'g' || from === 'gram') && to === 'kg') result = n / 1000;
+      else if (from === 'gb' && to === 'mb') result = n * 1024;
+      else if (from === 'mb' && to === 'gb') result = n / 1024;
+      else if ((from === 'c' || from === 'celsius') && (to === 'f' || to === 'fahrenheit'))
+        result = (n * 9) / 5 + 32;
+      else if ((from === 'f' || from === 'fahrenheit') && (to === 'c' || to === 'celsius'))
+        result = ((n - 32) * 5) / 9;
+      if (result !== null && Number.isFinite(result)) {
+        const rounded = Number(result.toFixed(4));
+        const spoken = `${n} ${from} barabar ${rounded} ${to} hota hai.`;
+        return {
+          spokenResponse: spoken,
+          displayText: `### 📏 Unit Conversion\n\n**${n} ${from}** = **${rounded} ${to}**`,
+          sessionTitle: 'Unit Conversion',
+          structuredAction: { app: 'JARVIS', screen: 'Converter', element: 'unit', action: 'none', confirmationRequired: false },
+        };
+      }
+    }
+
+    // 3. Pure safe arithmetic expression (only digits, + - * / . ( ) spaces)
+    const mathCleaned = clean
+      .replace(/\b(?:jarvis|calculate|solve|kitna\s+hoga|kitna\s+hota\s+hai|barabar|what\s+is|equals|=|\?)\b/gi, '')
+      .replace(/[x×]/gi, '*')
+      .replace(/÷/g, '/')
+      .trim();
+    if (/^[\d\s+\-*/().]{3,48}$/.test(mathCleaned) && /[+\-*/]/.test(mathCleaned) && /\d/.test(mathCleaned)) {
+      try {
+        const val = Function(`"use strict"; return (${mathCleaned});`)();
+        if (typeof val === 'number' && Number.isFinite(val)) {
+          const rounded = Number(val.toFixed(6));
+          const spoken = `${mathCleaned} ka jawab ${rounded} hai.`;
+          return {
+            spokenResponse: spoken,
+            displayText: `### 🧮 Quick Answer\n\n\`${mathCleaned}\` = **${rounded}**`,
+            sessionTitle: 'Quick Calculation',
+            structuredAction: { app: 'JARVIS', screen: 'Calculator', element: 'math', action: 'none', confirmationRequired: false },
+          };
+        }
+      } catch {}
+    }
+
+    return null;
+  }
+
   public async runGoogleResearch(
     rawPrompt: string,
     userName: string = 'Boss',
@@ -5172,6 +5515,10 @@ Bharat mein sabhi platforms par **Indian Railways ka base ticket fare 100% same*
     const bossTitle = userName && userName !== 'Boss' ? `Boss ${userName}` : 'Boss';
 
     if (hasImage) {
+      const photoEditRes = this.tryPhotoEditorIntent(safePrompt, userName, true);
+      if (photoEditRes) {
+        return photoEditRes;
+      }
       const isPrice =
         /\b(?:price|kitne\s*k[aie]|kitna|rate|cost|rupaye|rs|shart|shirt|shoes|sneakers|watch|smartwatch|ghadi|ghari|ghadee|chashma|sunglasses|jacket|buy|online|kharidna|kharidne|amazon|flipkart|myntra|meesho|aa\s*rahi|aa\s*raha|mil\s*rahi|pahn|pehan)\b/i.test(
           p
@@ -5420,8 +5767,28 @@ Bharat mein sabhi platforms par **Indian Railways ka base ticket fare 100% same*
       p.includes('github') ||
       p.includes('release') ||
       (p.includes('download') && (p.includes('app') || p.includes('kese') || p.includes('kaise'))) ||
-      p.includes('install app')
+      p.includes('install app') ||
+      (/\b(?:install|instaal)\b/i.test(p) && /\b(?:app|widget|tool)\b/i.test(p))
     ) {
+      const latestFeature = dynamicFeatureManager.getAll()[0] || null;
+      if (
+        latestFeature &&
+        !p.includes('jarvis') &&
+        !p.includes('github') &&
+        (/\b(?:is\s+app|ye\s+app|yeh\s+app|this\s+app|built|banaye|widget|tool)\b/i.test(p) ||
+          !p.includes('apk'))
+      ) {
+        const guide = dynamicFeatureManager.buildInstallGuideResponse(latestFeature);
+        return {
+          spokenResponse: guide.spokenResponse,
+          displayText: guide.displayText,
+          dynamicFeatureId: latestFeature.id,
+          suggestedFollowups: [
+            latestFeature.triggers?.[0] || latestFeature.name,
+            'No-Root APK Studio kholo',
+          ],
+        };
+      }
       return {
         spokenResponse: `Maine APK Download aur Direct Android Install guide screen par open kar di hai.`,
         displayText: `### 📱 Android APK & GitHub Releases Guide\n\n**Option 1: Direct Phone Install (Recommended)**\n1. Chrome browser me Shared URL kholein.\n2. Top right me **3 dots (⋮)** par tap karein.\n3. **"Install app"** dabayein.\n\n**Option 2: Standalone .APK File**\n- PWABuilder (pwabuilder.com) se direct signed .apk generate karein, ${bossTitle}.`,

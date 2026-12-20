@@ -137,12 +137,17 @@ class DynamicFeatureManager {
     const featureWord = '(?:feature|fichar|feachar|fecher|ficher|tool|module|widget|function|option|mode|app|system|फीचर)';
     const widgetNoun = '(?:calculator|pomodoro|stopwatch|countdown|converter|checklist|to-do|todo|tracker|counter|tasbeeh|tally|bmi|splitter|expense|hisab|notes?\\s*pad)';
     const selfRef = '(?:apne|tumhare|khud\\s*ke|khud|jarvis\\s*ke?|isme|is\\s*app\\s*me|अपने|तुम्हारे|खुद|इसमें)';
-    const actionVerb = '(?:dal|daal|dalo|daalo|add|banao|bana|code|install|jod|jodo|lagao|laga|build|create|update|chahiye|karo|करो|बनाओ|डालो|जोड़ो)';
+    const actionVerb = '(?:dal|daal|dalo|daalo|add|banao|bnao|bana|bna|code|install|jod|jodo|lagao|laga|build|create|update|chahiye|karo|करो|बनाओ|डालो|जोड़ो)';
 
     const isStandardUtilityAction =
       /\b(?:alarm|reminder|yaad\s*dila|call|phone|whatsapp|sms|youtube|spotify|instagram|memory|yaad\s*rakh)\b/i.test(p) &&
       !new RegExp(featureWord, 'i').test(p);
     if (isStandardUtilityAction) return false;
+
+    const isInstallHelpQuestion =
+      /\b(?:install\s+(?:kese|kaise|karna|karu|karun|how)|kese\s+install|kaise\s+install)\b/i.test(p) &&
+      !/\b(?:banao|bnao|bana\s*do|bna\s*do|bana\s*de|code\s*karo|build|create)\b/i.test(p);
+    if (isInstallHelpQuestion) return false;
 
     if (
       new RegExp(`${selfRef}[\\s\\S]{0,90}?(?:${featureWord}|${widgetNoun})[\\s\\S]{0,40}?${actionVerb}`, 'i').test(p) ||
@@ -152,8 +157,8 @@ class DynamicFeatureManager {
     }
 
     if (
-      new RegExp(`(?:new|naya|nayi|ek|ye|koi|custom)?\\s*${featureWord}[\\s\\S]{0,50}?(?:dal|daal|add|banao|bana|code|build|create|install|jod|lagao|dalna|dalne|chahiye)`, 'i').test(p) ||
-      new RegExp(`(?:dal\\s*lo|daal\\s*lo|dal\\s*do|daal\\s*do|add\\s*karo|add\\s*kar\\s*do|code\\s*karo|coding\\s*karke|bana\\s*do|banao|self[- ]*code)[\\s\\S]{0,50}?(?:${featureWord}|${widgetNoun})`, 'i').test(p)
+      new RegExp(`(?:new|naya|nayi|ek|ye|koi|custom)?\\s*${featureWord}[\\s\\S]{0,50}?(?:dal|daal|add|banao|bnao|bana|bna|code|build|create|install|jod|lagao|dalna|dalne|chahiye)`, 'i').test(p) ||
+      new RegExp(`(?:dal\\s*lo|daal\\s*lo|dal\\s*do|daal\\s*do|add\\s*karo|add\\s*kar\\s*do|code\\s*karo|coding\\s*karke|bana\\s*do|bna\\s*do|banao|bnao|self[- ]*code)[\\s\\S]{0,50}?(?:${featureWord}|${widgetNoun})`, 'i').test(p)
     ) {
       return true;
     }
@@ -232,14 +237,16 @@ class DynamicFeatureManager {
             generatedTsCode: String(data.feature.generatedTsCode || '// Auto-coded by JARVIS'),
             builtBy: data.feature.builtBy || 'jarvis-ai-coder',
           });
+          const rawDisplay =
+            data.displayText ||
+            `### 🛠️ New Feature Auto-Coded & Installed: **${installed.name}**\n\n${installed.description}\n\n- **Voice Triggers:** ${installed.triggers.map((t) => `\`${t}\``).join(', ')}\n- **Mode:** ${installed.executionKind === 'interactive_widget' ? 'Interactive Live Widget' : 'AI Workflow'}\n- **Status:** Active & Ready (Web/APK runtime sandbox)`;
+          const hasInstallNote = /install\s*kaise\s*kare|download\s*\.html|add\s*to\s*home\s*screen/i.test(rawDisplay);
           return {
             feature: installed,
             spokenResponse:
               data.spokenResponse ||
-              `Done Boss! Maine "${installed.name}" feature code karke apne andar install kar liya hai. Ab aap ise Launch button se ya "${installed.triggers[0] || installed.name}" bolkar turant chala sakte hain.`,
-            displayText:
-              data.displayText ||
-              `### 🛠️ New Feature Auto-Coded & Installed: **${installed.name}**\n\n${installed.description}\n\n- **Voice Triggers:** ${installed.triggers.map((t) => `\`${t}\``).join(', ')}\n- **Mode:** ${installed.executionKind === 'interactive_widget' ? 'Interactive Live Widget' : 'AI Workflow'}\n- **Status:** Active & Ready (Web/APK runtime sandbox)`,
+              `Done Boss! Maine "${installed.name}" bana diya hai. Aap ise Launch button se chala sakte hain ya Preview modal se HTML file download karke phone par install kar sakte hain.`,
+            displayText: hasInstallNote ? rawDisplay : `${rawDisplay}\n\n${this.buildInstallGuideMarkdown(installed)}`,
           };
         }
       }
@@ -252,13 +259,51 @@ class DynamicFeatureManager {
     const installed = this.installFeature(fallbackSpec);
     return {
       feature: installed,
-      spokenResponse: `Boss, maine "${installed.name}" feature offline builder se code karke install kar diya hai! Aap ise abhi Launch button se chala sakte hain.`,
-      displayText: `### 🛠️ Feature Installed (Local Runtime Builder): **${installed.name}**\n\n${installed.description}\n\n- **Voice Triggers:** ${installed.triggers.map((t) => `\`${t}\``).join(', ')}\n- **Note:** Server AI unreachable tha isliye built-in runtime template se interactive feature compile kiya gaya hai.`,
+      spokenResponse: `Boss, maine "${installed.name}" offline runtime builder se bana diya hai! Aap Launch button se ise chala sakte hain aur Download .html ya Home Screen shortcut se phone par save kar sakte hain.`,
+      displayText: `### 🛠️ Feature Installed (Local Runtime Builder): **${installed.name}**\n\n${installed.description}\n\n- **Voice Triggers:** ${installed.triggers.map((t) => `\`${t}\``).join(', ')}\n- **Note:** Server AI unreachable tha isliye built-in runtime template se real working module compile kiya gaya hai (zero fake claims).\n\n${this.buildInstallGuideMarkdown(installed)}`,
     };
   }
 
+  public buildInstallGuideMarkdown(feature?: DynamicFeatureSpec | null): string {
+    const appLabel = feature?.name ? `**${feature.name}**` : 'is app';
+    return [
+      `#### 📲 ${appLabel} ko Phone par Install / Use Kaise Karein:`,
+      `1. **Instant Run (Inside JARVIS):** Neeche **Launch** button dabayein ya voice trigger bolein.`,
+      `2. **Standalone File (Phone Browser / Home Screen):** **Launch** kholkar **Download .html** button tap karein → Chrome mein kholein → **⋮ (Menu) → Add to Home screen / Install app** chunein.`,
+      `3. **Alag Android \`.apk\` File Banana (Real Method):** WebView sandbox seedhe signed APK compile nahi karta; alag APK banane ke liye **View Code** se code copy/export karke **Capacitor (\`npx cap sync android\`) / Android Studio / GitHub Actions** se APK build karein aur phone par install karein.`,
+    ].join('\n');
+  }
+
+  public buildInstallGuideResponse(feature?: DynamicFeatureSpec | null): {
+    spokenResponse: string;
+    displayText: string;
+  } {
+    const featName = feature?.name || 'your built app';
+    const spoken = feature
+      ? `"${featName}" ko chalane aur phone par install karne ke 3 real tarike hain: pehla, chat mein Launch button dabakar seedha JARVIS ke andar chalayein; doosra, Launch modal se Download HTML karke Chrome ke Add to Home Screen se standalone shortcut banayein; aur teesra, alag Android APK banane ke liye View Code se code lekar Android Studio ya Capacitor se build karein.`
+      : 'JARVIS ke banaye app ko install karne ke 3 tarike hain: pehla Launch button se turant chalayein, doosra Download HTML karke Chrome mein Add to Home Screen karein, aur alag Android APK ke liye Android Studio ya Capacitor build use karein.';
+    const displayText = [
+      `### 📲 App Install Guide${feature?.name ? `: **${feature.name}**` : ''}`,
+      '',
+      '1. **Turant Chalayein (1-Tap Inside JARVIS):**',
+      feature
+        ? `   - Chat mein **"${feature.name}"** card par **Launch** dabayein (ya bolein: \`${feature.triggers?.[0] || feature.name}\`).`
+        : '   - Chat mein banaye gaye app card par **Launch** button dabayein.',
+      '2. **Phone par Standalone App / Home Screen Shortcut Banayein:**',
+      '   - **Launch** modal kholein → upar/neeche **Download .html** tap karein.',
+      '   - Download hui `.html` file ko **Chrome** mein kholein, ya JARVIS Web app mein **Chrome Menu (⋮) → Install app / Add to Home screen** tap karein.',
+      '3. **Alag Android `.apk` File Kaise Banayein (Real Native Method):**',
+      '   - Koi bhi web sandbox seedhe phone par signed `.apk` compile nahi kar sakta (aur JARVIS fake APK nahi banata).',
+      '   - Alag installable `.apk` ke liye **View Code** se HTML/TS code copy karein aur **Capacitor / Android Studio** ya GitHub Actions APK workflow mein wrap karke build karein. Existing APK edit karne ke liye JARVIS ka **No-Root APK Studio** use karein.',
+    ].join('\n');
+    return { spokenResponse: spoken, displayText };
+  }
+
   private buildLocalFallbackFeature(userRequest: string): Omit<DynamicFeatureSpec, 'id' | 'createdAt' | 'runCount' | 'enabled'> {
-    const lower = userRequest.toLowerCase();
+    const lower = String(userRequest || '').toLowerCase();
+    const isFpsOrPerf = /\b(?:fps|bgmi|pubg|frame\s*rate|frame\s*time|latency|ms|smooth|lag|thermal|performance|battery)\b/i.test(
+      lower
+    );
     const isPomodoro = /pomodoro|study\s*timer|focus\s*timer|timer/i.test(lower) && !/stopwatch/i.test(lower);
     const isStopwatch = /stopwatch|lap\s*timer/i.test(lower);
     const isCalc = /calculator|calc|ganit|hisab\s*kitab/i.test(lower) && !/bmi|bill|split/i.test(lower);
@@ -267,6 +312,50 @@ class DynamicFeatureManager {
     const isCounter = /counter|tally|tasbeeh|ginti/i.test(lower);
     const isBmi = /bmi|health|weight|calorie/i.test(lower);
     const isExpense = /split|bill|kharcha|hisab|tip/i.test(lower);
+
+    if (isFpsOrPerf) {
+      return {
+        name: 'Real FPS & Game Optimization Toolkit',
+        description:
+          'Honest real-time requestAnimationFrame FPS & frame-time stability meter + real Android/Vivo Game Mode & ADB optimization checklist (zero fake system toggles).',
+        userRequest,
+        triggers: ['fps monitor', 'fps toolkit', 'game optimization'],
+        executionKind: 'interactive_widget',
+        builtBy: 'offline-template',
+        widgetHtml: `<!DOCTYPE html><html><body style="margin:0;background:#050b09;color:#ecfdf5;font-family:system-ui,sans-serif;padding:16px;box-sizing:border-box;">
+<div style="background:#0b1814;border:1px solid rgba(16,185,129,0.35);border-radius:20px;padding:18px;max-width:420px;margin:0 auto;">
+<div style="font-size:11px;letter-spacing:1.5px;color:#34d399;text-transform:uppercase;">Zero Fake Work · Real Frame Meter</div>
+<h3 style="margin:6px 0 6px;font-size:17px;">Real FPS & Frame-Time Monitor</h3>
+<p style="margin:0 0 12px;font-size:12px;color:#94a3b8;line-height:1.45;">Web sandbox BGMI ki internal config ya thermal throttle override nahi kar sakta; niche asli display frame-pacing aur genuine Android tips hain.</p>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px;">
+<div style="background:#050b09;border:1px solid #1e3a31;border-radius:12px;padding:12px;text-align:center;"><div style="font-size:11px;color:#94a3b8;">Live FPS</div><div id="fps" style="font-size:30px;font-weight:700;color:#34d399;">--</div></div>
+<div style="background:#050b09;border:1px solid #1e3a31;border-radius:12px;padding:12px;text-align:center;"><div style="font-size:11px;color:#94a3b8;">Frame Time (ms)</div><div id="ft" style="font-size:30px;font-weight:700;color:#fbbf24;">--</div></div>
+</div>
+<div style="font-size:12px;color:#cbd5e1;background:#050b09;border:1px solid rgba(255,255,255,0.08);border-radius:12px;padding:12px;line-height:1.55;">
+<strong style="color:#34d399;">Real Android Steps (No Fake Boost):</strong><br/>
+1. BGMI Settings → Graphics: <b>Smooth</b> + Frame Rate: <b>High/Ultra/Extreme</b> (device limit ke mutabik).<br/>
+2. Vivo Settings → <b>Ultra Game Mode</b> ON + Background heavy apps close karein.<br/>
+3. Battery Saver OFF rakhein jab gaming karein (warna CPU clock limit hota hai) & brightness 60-70% rakhein taaki thermal throttle kam ho.<br/>
+4. Real ADB/Shizuku FPS check: <code style="color:#fbbf24;">adb shell dumpsys gfxinfo com.pubg.imobile framestats</code>
+</div></div>
+<script>
+let last=performance.now(),frames=0,acc=0;
+function loop(now){
+  const dt=now-last;last=now;frames++;acc+=dt;
+  if(acc>=500){
+    const fps=Math.round((frames*1000)/acc);
+    const ft=(acc/frames).toFixed(1);
+    document.getElementById('fps').textContent=String(fps);
+    document.getElementById('ft').textContent=ft;
+    frames=0;acc=0;
+  }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script></body></html>`,
+        generatedTsCode: `// Honest Frame-Time Monitor + Genuine Android Game Optimization Guide (No fake hardware bypasses)\nexport interface FrameSample { fps: number; frameTimeMs: number; }\nexport const VIVO_REAL_STEPS = [\n  'In-game Graphics: Smooth + highest supported Frame Rate',\n  'Vivo Ultra Game Mode enabled + close background apps',\n  'Keep Battery Saver OFF during gaming & reduce screen brightness to control heat',\n];`,
+      };
+    }
 
     if (isPomodoro) {
       return {

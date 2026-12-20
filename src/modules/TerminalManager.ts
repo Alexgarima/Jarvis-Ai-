@@ -212,6 +212,31 @@ class TerminalManager {
     return null;
   }
 
+  public logBuiltFeature(prompt: string, feature: DynamicFeatureSpec): TerminalEntry {
+    const cleanPrompt = String(prompt || '').trim();
+    const cmdLabel = `coder build "${cleanPrompt.slice(0, 72)}${cleanPrompt.length > 72 ? '...' : ''}"`;
+    this.recordHistory(cmdLabel);
+    return this.pushEntry({
+      id: `term_feat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      command: cmdLabel,
+      cwd: this.cwd,
+      stdout: [
+        `[1/3] Terminal Build Initialized...`,
+        `      Target: ${feature.name}`,
+        `[2/3] Generated interactive module (${feature.builtBy === 'jarvis-ai-coder' ? 'AI Deep Coder' : 'Runtime Builder'}) — Zero fake hardware claims.`,
+        `[3/3] Ready in Preview Sandbox & HTML Export ("${feature.name}", id=${feature.id}).`,
+        `      Use "Launch / Preview" below or "Download .html" inside the preview modal to save standalone on your phone.`,
+      ].join('\n'),
+      stderr: '',
+      exitCode: 0,
+      durationMs: 12,
+      source: feature.builtBy === 'jarvis-ai-coder' ? 'server' : 'local',
+      timestamp: new Date().toISOString(),
+      previewFeatureId: feature.id,
+      previewTitle: feature.name,
+    });
+  }
+
   public async runAutonomousGameBuild(
     userPrompt: string,
     options?: { userName?: string; persona?: 'jarvis' | 'friday'; autoOpenTerminal?: boolean }

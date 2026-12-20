@@ -136,6 +136,7 @@ export interface StructuredAction {
     | 'open_apk_studio'
     | 'open_terminal'
     | 'open_astrologer'
+    | 'open_photo_editor'
     | 'launch_dynamic_feature'
     | 'set_uid'
     | 'open_account'
@@ -145,6 +146,7 @@ export interface StructuredAction {
     | 'app_ui_control'
     | 'switch_companion_persona'
     | 'none';
+  photoEditPrompt?: string;
   astrologySeed?: {
     name?: string;
     birthDate?: string;

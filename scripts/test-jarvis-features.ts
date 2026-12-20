@@ -4123,3 +4123,231 @@ test('Auth-Gate Neural TTS cooldown prevents repeated automatic-speak blocks and
   }
 });
 
+test('Phase 33: Eliminate insta/battery/game-mode intent hijacks, enforce zero fake FPS work, deep thinking routing & app install guide/export', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { commandManager } = await import('../src/modules/CommandManager');
+  const { aiManager } = await import('../src/modules/AIManager');
+  const { dynamicFeatureManager } = await import('../src/modules/DynamicFeatureManager');
+  const { terminalManager } = await import('../src/modules/TerminalManager');
+
+  // 1. Substring regression audit: no unanchored .includes('insta') in src/modules or server.ts
+  const filesToAudit = [
+    'src/modules/CommandManager.ts',
+    'src/modules/UniversalActionEngine.ts',
+    'src/modules/AIManager.ts',
+    'server.ts',
+  ];
+  for (const rel of filesToAudit) {
+    const content = fs.readFileSync(path.join(process.cwd(), rel), 'utf8');
+    assert.equal(
+      /\.includes\(\s*['"]insta['"]\s*\)/.test(content),
+      false,
+      `${rel} must never use raw .includes('insta') because "install" contains "insta"`
+    );
+  }
+
+  // 2. "Install kese Karu is app ko" must NEVER parse to Instagram or launch generic apps
+  const installParse = commandManager.parseNaturalCommand('Install kese Karu is app ko');
+  assert.notEqual(installParse.app, 'Instagram');
+  assert.equal(installParse.action, 'none');
+
+  // 3. Long compound terminal + FPS + battery performance + install prompt must NOT match Game Mode, Battery Status, or generic open app
+  const compoundPrompt =
+    'Tum terminal kholo aur terminal Mein yah bnao jisse ki 20 MS Wale Bhi MI player ko 40 MS mil jaaye FPS ko increase karna hai aur battery performance dilana Hai aur isko install Karne Ka Tarika batao';
+  const compoundParse = commandManager.parseNaturalCommand(compoundPrompt);
+  assert.equal(compoundParse.action, 'none');
+
+  // Verify genuine offline/fallback self-coding for BGMI FPS has ZERO fake work & includes real install guide
+  const prevFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = (async () => new Response('offline', { status: 503 })) as any;
+
+    const fpsBuildRes = await aiManager.processCommand(
+      'Mere liye app banao jo real me bgmi fps ko inkrij kare or stable fps de koi bhi tarike se fake work na kare',
+      [],
+      'Mohit'
+    );
+    assert.ok(fpsBuildRes.dynamicFeatureId, 'FPS build request must create a real interactive feature');
+    const fpsFeat = dynamicFeatureManager.getById(fpsBuildRes.dynamicFeatureId!);
+    assert.ok(fpsFeat);
+    assert.ok(fpsFeat!.widgetHtml?.includes('requestAnimationFrame'), 'Must measure real browser frame rate via requestAnimationFrame');
+    assert.equal(
+      /thermal\s+throttle\s+bypass|cpu\s+priority\s+set\s+to\s+maximum/i.test(
+        `${fpsFeat!.description} ${fpsFeat!.widgetHtml || ''} ${fpsBuildRes.displayText}`
+      ),
+      false,
+      'Must NOT output fake hardware/thermal bypass claims'
+    );
+    assert.match(fpsBuildRes.displayText, /Install Kaise Karein|Download \.html|Add to Home screen/i);
+
+    // Compound terminal build opens Terminal + logs preview + installs honest FPS toolkit + install guide
+    let terminalOpenedCount = 0;
+    const unsubTermOpen = terminalManager.onOpenRequest(() => {
+      terminalOpenedCount += 1;
+    });
+    const termBuildRes = await aiManager.processCommand(compoundPrompt, [], 'Mohit');
+    unsubTermOpen();
+    assert.equal(termBuildRes.structuredAction?.action, 'open_terminal');
+    assert.notEqual(termBuildRes.structuredAction?.screen, 'Battery');
+    assert.notEqual(termBuildRes.structuredAction?.app, 'BGMI');
+    assert.ok(termBuildRes.dynamicFeatureId);
+    assert.ok(terminalOpenedCount >= 1);
+    assert.equal(terminalManager.getLatestPreviewFeatureId(), termBuildRes.dynamicFeatureId);
+    assert.match(termBuildRes.displayText, /Install Kaise Karein|Download \.html/i);
+
+    // Follow-up: "Install kese Karu is app ko" returns clear install steps for latest built app (never Instagram!)
+    const installHelpRes = await aiManager.processCommand('Install kese Karu is app ko', [], 'Mohit');
+    assert.notEqual(installHelpRes.structuredAction?.app, 'Instagram');
+    assert.match(installHelpRes.displayText, /App Install Guide/i);
+    assert.match(installHelpRes.displayText, /Download \.html/i);
+    assert.match(installHelpRes.displayText, /Add to Home screen|Capacitor|Android Studio/i);
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+
+  // 4. Server deep thinking & zero-fake prompts + UI Download .html export verification
+  const serverSrc = fs.readFileSync(path.join(process.cwd(), 'server.ts'), 'utf8');
+  assert.match(serverSrc, /function selectThinkingLevel[\s\S]*?sochkar\|advance[\s\S]*?ThinkingLevel\.HIGH/);
+  assert.match(serverSrc, /STRICT ZERO FAKE WORK RULE/);
+  assert.match(serverSrc, /selectThinkingLevel\(cleanReq, false\), 26000/);
+
+  const widgetModalSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/DynamicWidgetModal.tsx'), 'utf8');
+  const chatViewSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/ChatView.tsx'), 'utf8');
+  assert.ok(widgetModalSrc.includes('downloadDynamicFeatureHtml'));
+  assert.ok(widgetModalSrc.includes('Phone par Install Kaise Karein'));
+  assert.ok(chatViewSrc.includes('downloadDynamicFeatureHtml'));
+});
+
+test('Phase 34: Zero-website APK startup, fast offline/public answers under Auth Gate & offline Photo Editor Studio', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { authManager } = await import('../src/modules/AuthManager');
+  const { aiManager } = await import('../src/modules/AIManager');
+  const {
+    clearRemoteOriginBlocked,
+    markRemoteOriginBlocked,
+    shouldSkipBlockedRemoteOrigin,
+  } = await import('../src/utils/apiOrigin');
+  const {
+    DEFAULT_PHOTO_EDIT_STATE,
+    parseNaturalPhotoEditCommand,
+  } = await import('../src/utils/photoEditorEngine');
+
+  const prevFetch = globalThis.fetch;
+  const prevBridge = (window as any).JarvisAndroid;
+  const prevOnLine = navigator.onLine;
+  const origSession = localStorage.getItem('jarvis_auth_session_v2');
+
+  try {
+    Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
+    clearRemoteOriginBlocked();
+
+    // 1. Instant website-free APK login works offline with zero network calls
+    let networkCalledDuringLocalStart = false;
+    globalThis.fetch = (async () => {
+      networkCalledDuringLocalStart = true;
+      return new Response('blocked', { status: 302 });
+    }) as any;
+
+    const localUser = authManager.continueWithoutWebsiteLogin('Mohit');
+    assert.equal(networkCalledDuringLocalStart, false);
+    assert.equal(localUser.authProvider, 'local');
+    assert.equal(localUser.isLocalGuest, true);
+    assert.equal(authManager.isAuthenticated(), true);
+
+    // 2. Auth-gated default preview URL circuit-breaker activates inside native WebView APK
+    (window as any).JarvisAndroid = { isNativeAndroid: true };
+    markRemoteOriginBlocked('https://ais-pre-cvqodqapa7dn2jdepckq5c-177179059689.asia-southeast1.run.app');
+    assert.equal(shouldSkipBlockedRemoteOrigin(), true);
+
+    // 3. Instant 0ms math & unit conversion works without backend website
+    const mathRes = await aiManager.processCommand('2500 ka 18% kitna hota hai', [], 'Mohit');
+    assert.equal(mathRes.isError, undefined);
+    assert.match(mathRes.displayText, /450/);
+
+    const unitRes = await aiManager.processCommand('5 km in m', [], 'Mohit');
+    assert.equal(unitRes.isError, undefined);
+    assert.match(unitRes.displayText, /5000|5,000/);
+
+    // 4. Wikipedia Knowledge fallback still works even when default ais-pre backend is Auth-Gated (HTTP 302)
+    clearRemoteOriginBlocked();
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('en.wikipedia.org/w/api.php')) {
+        return new Response(
+          JSON.stringify({
+            query: { search: [{ title: 'Nikola Tesla' }] },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('en.wikipedia.org/api/rest_v1/page/summary')) {
+        return new Response(
+          JSON.stringify({
+            title: 'Nikola Tesla',
+            extract: 'Nikola Tesla was an inventor and electrical engineer best known for alternating current.',
+            content_urls: { desktop: { page: 'https://en.wikipedia.org/wiki/Nikola_Tesla' } },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/jarvis/chat')) {
+        return new Response('<html><script src="/_aistudio-iframe.js"></script></html>', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html' },
+        });
+      }
+      return new Response('not found', { status: 404 });
+    }) as any;
+
+    const wikiRes = await aiManager.processCommand('Who is Nikola Tesla', [], 'Mohit');
+    assert.equal(wikiRes.isError, undefined);
+    assert.match(wikiRes.displayText, /Nikola Tesla|alternating current/i);
+
+    // 5. Photo Editor natural-language Hinglish command parser + AIManager routing
+    const parsedEdit = parseNaturalPhotoEditCommand(
+      'black and white filter lagao aur brightness badhao, 1:1 crop aur rotate karo',
+      DEFAULT_PHOTO_EDIT_STATE
+    );
+    assert.equal(parsedEdit.matched, true);
+    assert.equal(parsedEdit.state.preset, 'noir');
+    assert.ok(parsedEdit.state.adjustments.brightness > 0);
+    assert.equal(parsedEdit.state.cropAspect, '1:1');
+    assert.equal(parsedEdit.state.rotationDeg, 90);
+
+    const openEditorRes = await aiManager.processCommand('Photo editor kholo', [], 'Mohit');
+    assert.equal(openEditorRes.structuredAction?.action, 'open_photo_editor');
+
+    const editAttachedRes = await aiManager.processCommand(
+      'Is photo ko vintage filter me edit karo',
+      [],
+      'Mohit',
+      { base64: 'ZmFrZQ==', mimeType: 'image/jpeg' }
+    );
+    assert.equal(editAttachedRes.structuredAction?.action, 'open_photo_editor');
+    assert.match(editAttachedRes.structuredAction?.photoEditPrompt || '', /vintage/i);
+
+    // 6. Verify UI + Android MediaStore bridge presence
+    const loginSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/LoginScreen.tsx'), 'utf8');
+    const appSrc = fs.readFileSync(path.join(process.cwd(), 'src/App.tsx'), 'utf8');
+    const mainJavaSrc = fs.readFileSync(
+      path.join(process.cwd(), 'android/app/src/main/java/com/jarvis/assistant/MainActivity.java'),
+      'utf8'
+    );
+    assert.ok(loginSrc.includes('Start JARVIS (Bina Website Link ke)'));
+    assert.ok(appSrc.includes('PhotoEditorModal'));
+    assert.ok(mainJavaSrc.includes('saveEditedPhotoToGallery'));
+  } finally {
+    clearRemoteOriginBlocked();
+    globalThis.fetch = prevFetch;
+    (window as any).JarvisAndroid = prevBridge;
+    Object.defineProperty(navigator, 'onLine', { value: prevOnLine, configurable: true });
+    if (origSession !== null) {
+      localStorage.setItem('jarvis_auth_session_v2', origSession);
+    } else {
+      localStorage.removeItem('jarvis_auth_session_v2');
+    }
+  }
+});
+

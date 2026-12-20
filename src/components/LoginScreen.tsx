@@ -93,12 +93,27 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     }
   };
 
+  const handleInstantLocalStart = () => {
+    soundEffects.play('confirm');
+    setErrorMsg(null);
+    const localUser = authManager.continueWithoutWebsiteLogin();
+    onLoginSuccess(localUser);
+  };
+
+  const formatFriendlyLoginError = (rawMsg: string): string => {
+    if (!rawMsg) return 'Google sign-in poora nahi ho paaya. Aap bina website link ke bhi JARVIS turant chala sakte hain.';
+    if (/ais-pre-|Auth Gate|HTTP 302|server URL.*locked|public Cloud Run/i.test(rawMsg)) {
+      return 'Website link abhi unavailable hai — iski zaroorat nahi hai! Upar "Start JARVIS (Bina Website Link ke)" button dabakar app turant chalayein.';
+    }
+    return rawMsg;
+  };
+
   const handleGoogleSignIn = async () => {
     soundEffects.play('click');
     setErrorMsg(null);
 
     if (isOffline) {
-      setErrorMsg('No internet connection available. Please check your network.');
+      setErrorMsg('Internet band hai — bina internet ke bhi aap "Start JARVIS (Bina Website Link ke)" use kar sakte hain.');
       return;
     }
 
@@ -109,10 +124,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       onLoginSuccess(user);
     } catch (err: any) {
       const msg = String(err?.message || '');
-      if (err?.code === 'SERVER_CONFIG_REQUIRED') {
-        setShowServerPanel(true);
-      }
-      setErrorMsg(msg || 'Google OAuth sign-in failed. Please try again.');
+      setErrorMsg(formatFriendlyLoginError(msg));
     } finally {
       setLoading(false);
     }
@@ -127,7 +139,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     soundEffects.play('click');
     setErrorMsg(null);
     if (isOffline) {
-      setErrorMsg('No internet connection available. Please check your network.');
+      setErrorMsg('Internet band hai — bina internet ke bhi aap "Start JARVIS (Bina Website Link ke)" use kar sakte hain.');
       return;
     }
     setLoading(true);
@@ -136,7 +148,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       soundEffects.play('confirm');
       onLoginSuccess(user);
     } catch (err: any) {
-      setErrorMsg(String(err?.message || 'Direct Google sign-in failed. Please try again.'));
+      setErrorMsg(formatFriendlyLoginError(String(err?.message || '')));
     } finally {
       setLoading(false);
     }
@@ -325,6 +337,17 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 </div>
               )}
 
+              {isAndroidApk && !loading && (
+                <button
+                  type="button"
+                  onClick={handleInstantLocalStart}
+                  className="w-full min-h-[48px] flex items-center justify-center gap-2 rounded-xl bg-[#10a37f] hover:bg-[#0e906f] text-white font-semibold py-3 px-4 text-sm transition-colors cursor-pointer"
+                >
+                  <Shield className="w-4 h-4 shrink-0" />
+                  <span>Start JARVIS (Bina Website Link ke)</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={handleGoogleSignIn}
@@ -402,7 +425,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 }`}
               >
                 {isAndroidApk
-                  ? 'Google Chrome mein secure OAuth 2.0 login khulega. Agar server URL blocked ho to Direct Google Login (No Server Required) use karein.'
+                  ? 'Phone commands, Photo Editor, Weather, Wikipedia aur Voice Control bina kisi website link ke turant chalte hain.'
                   : 'Uses official Google OAuth 2.0. JARVIS never sees or stores your Google password.'}
               </p>
             </div>
