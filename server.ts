@@ -1610,8 +1610,11 @@ app.get('/api/auth/google/mobile-login', (req: Request, res: Response) => {
     <button id="google-btn" style="width:100%;padding:13px 16px;border-radius:14px;border:none;background:#ffffff;color:#0f172a;font-weight:600;font-size:14px;cursor:pointer;display:none;">
       Continue with Google
     </button>
-    <a id="return-btn" href="intent://oauth2redirect?status=completed&attemptId=${encodeURIComponent(attemptId)}#Intent;scheme=jarvis;package=com.jarvis.assistant;end" style="display:none;margin-top:16px;padding:13px 16px;border-radius:14px;background:#10a37f;color:#ffffff;font-weight:600;font-size:13px;text-decoration:none;">
-      Return to JARVIS App
+    <a id="return-btn" href="intent://oauth2redirect?status=completed&attemptId=${encodeURIComponent(attemptId)}#Intent;scheme=jarvis;package=com.jarvis.assistant;end" style="display:none;margin-top:16px;padding:13px 16px;border-radius:14px;background:#10a37f;color:#ffffff;font-weight:600;font-size:14px;text-decoration:none;">
+      Return to JARVIS App Now
+    </a>
+    <a id="direct-fallback-btn" href="intent://oauth2redirect?fallback=direct&attemptId=${encodeURIComponent(attemptId)}#Intent;scheme=jarvis;package=com.jarvis.assistant;end" style="display:none;margin-top:12px;width:100%;box-sizing:border-box;padding:12px 16px;border-radius:14px;background:#0ea5e9;color:#0f172a;font-weight:600;font-size:13px;text-decoration:none;">
+      Return &amp; Direct Google Login in JARVIS
     </a>
     <a id="cancel-btn" href="intent://oauth2redirect?error=cancelled&attemptId=${encodeURIComponent(attemptId)}#Intent;scheme=jarvis;package=com.jarvis.assistant;end" style="display:inline-block;margin-top:14px;padding:8px 12px;color:#94a3b8;font-size:12px;text-decoration:none;">
       Cancel &amp; Return to JARVIS
@@ -1640,14 +1643,19 @@ app.get('/api/auth/google/mobile-login', (req: Request, res: Response) => {
     const statusEl = document.getElementById('status-text');
     const googleBtn = document.getElementById('google-btn');
     const returnBtn = document.getElementById('return-btn');
+    const directFallbackBtn = document.getElementById('direct-fallback-btn');
     const cancelBtn = document.getElementById('cancel-btn');
+    let handshakeCompleted = false;
 
-    function showError(msg) {
+    function showError(msg, offerDirectFallback = false) {
       statusEl.style.color = '#fb7185';
       statusEl.textContent = msg;
       googleBtn.style.display = 'block';
       googleBtn.disabled = false;
       googleBtn.textContent = 'Retry Google Sign-In';
+      if (offerDirectFallback && directFallbackBtn) {
+        directFallbackBtn.style.display = 'inline-block';
+      }
     }
 
     function buildReturnUrls(idToken, accessToken) {
@@ -1666,12 +1674,23 @@ app.get('/api/auth/google/mobile-login', (req: Request, res: Response) => {
 
     function returnToJarvisApp(intentUrl, schemeUrl) {
       try {
-        window.location.href = intentUrl;
+        window.location.replace(intentUrl);
       } catch (e) {
         try {
-          window.location.href = schemeUrl;
-        } catch (err2) {}
+          window.location.href = intentUrl;
+        } catch (err2) {
+          try {
+            window.location.href = schemeUrl;
+          } catch (err3) {}
+        }
       }
+      setTimeout(() => {
+        try {
+          if (document.visibilityState === 'visible') {
+            window.location.href = schemeUrl;
+          }
+        } catch (e) {}
+      }, 900);
     }
 
     cancelBtn.addEventListener('click', (ev) => {
@@ -1684,44 +1703,55 @@ app.get('/api/auth/google/mobile-login', (req: Request, res: Response) => {
     });
 
     async function completeHandshake(result) {
+      if (handshakeCompleted) return;
       const cred = GoogleAuthProvider.credentialFromResult(result);
       const idToken = cred?.idToken || '';
       const accessToken = cred?.accessToken || '';
       if (!idToken && !accessToken) {
-        showError('Google OAuth token was not returned. Please retry.');
+        showError('Google OAuth token was not returned. Please retry.', true);
         return;
       }
-      const firebaseIdToken = result?.user ? await result.user.getIdToken().catch(() => '') : '';
-      const completeResp = await fetch('/api/auth/google/mobile-complete', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ attemptId, completionSecret, firebaseIdToken, idToken, accessToken })
-      }).catch(() => null);
-
-      if ((!completeResp || !completeResp.ok) && window.opener && !window.opener.closed) {
-        showError('Google Authentication verification failed. Please retry from JARVIS.');
-        return;
-      }
-
+      handshakeCompleted = true;
       const urls = buildReturnUrls(idToken, accessToken);
       statusEl.style.color = '#34d399';
       statusEl.textContent = 'Google Sign-In Verified! Returning to JARVIS...';
       googleBtn.style.display = 'none';
+      if (directFallbackBtn) directFallbackBtn.style.display = 'none';
       cancelBtn.style.display = 'none';
       returnBtn.href = urls.intentUrl;
       returnBtn.style.display = 'inline-block';
-      try {
-        if (window.opener && !window.opener.closed) {
+
+      const firebaseIdToken = result?.user ? await result.user.getIdToken().catch(() => '') : '';
+      const completePromise = fetch('/api/auth/google/mobile-complete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        keepalive: true,
+        body: JSON.stringify({ attemptId, completionSecret, firebaseIdToken, idToken, accessToken })
+      }).catch(() => null);
+
+      if (window.opener && !window.opener.closed) {
+        const completeResp = await completePromise;
+        if (!completeResp || !completeResp.ok) {
+          handshakeCompleted = false;
+          showError('Google Authentication verification failed. Please retry from JARVIS.');
+          return;
+        }
+        try {
           window.opener.postMessage({ type: 'jarvis_google_oauth_complete', attemptId, idToken, accessToken }, window.location.origin);
           setTimeout(() => {
             try { window.close(); } catch (e) {}
-          }, 400);
+          }, 300);
           return;
-        }
-      } catch (e) {}
-      setTimeout(() => {
-        returnToJarvisApp(urls.intentUrl, urls.schemeUrl);
-      }, 250);
+        } catch (e) {}
+      } else {
+        // Give keepalive sync up to 750ms, then immediately hand control back to JARVIS via intent://
+        await Promise.race([
+          completePromise,
+          new Promise((resolve) => setTimeout(resolve, 750))
+        ]);
+      }
+
+      returnToJarvisApp(urls.intentUrl, urls.schemeUrl);
     }
 
     getRedirectResult(auth)
@@ -1736,7 +1766,7 @@ app.get('/api/auth/google/mobile-login', (req: Request, res: Response) => {
       .catch((err) => {
         const code = String(err?.code || '');
         if (code === 'auth/unauthorized-domain') {
-          showError('Domain "' + window.location.hostname + '" is not authorized in Firebase Authentication -> Authorized domains.');
+          showError('Is domain ("' + window.location.hostname + '") par Firebase Authorized Domain configured nahi hai. Niche Direct Login button tap karein.', true);
           return;
         }
         statusEl.textContent = 'Tap below to sign in with your Google Account in Chrome:';
@@ -1761,7 +1791,7 @@ app.get('/api/auth/google/mobile-login', (req: Request, res: Response) => {
           try {
             await signInWithRedirect(auth, provider);
           } catch (redirErr) {
-            showError(redirErr?.message || 'Google Sign-In redirect failed.');
+            showError(redirErr?.message || 'Google Sign-In redirect failed.', true);
           }
           return;
         }
@@ -1770,13 +1800,14 @@ app.get('/api/auth/google/mobile-login', (req: Request, res: Response) => {
           statusEl.textContent = 'Sign-in window closed. Tap below to try again.';
           googleBtn.style.display = 'block';
           googleBtn.disabled = false;
+          if (directFallbackBtn) directFallbackBtn.style.display = 'inline-block';
           return;
         }
         if (code === 'auth/unauthorized-domain') {
-          showError('Firebase Authorized Domain missing: add "' + window.location.hostname + '" in Firebase Console -> Authentication -> Authorized domains.');
+          showError('Is domain ("' + window.location.hostname + '") par Firebase Authorized Domain configured nahi hai. Niche "Return & Direct Google Login in JARVIS" tap karein.', true);
           return;
         }
-        showError(err?.message || 'Google Sign-In failed in Chrome. Please try again.');
+        showError(err?.message || 'Google Sign-In failed in Chrome. Please try again.', true);
       }
     });
   </script>

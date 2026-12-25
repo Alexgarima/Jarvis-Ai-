@@ -144,9 +144,16 @@ class DynamicFeatureManager {
       !new RegExp(featureWord, 'i').test(p);
     if (isStandardUtilityAction) return false;
 
+    const hasCreationVerb =
+      /\b(?:banao|bnao|bnado|bna\s*do|bana\s*do|bana\s*de|code\s*karo|build|create)\b/i.test(p) &&
+      !/\bapk\s*(?:banao|bnao|bana|banaye|convert)\b/i.test(p);
     const isInstallHelpQuestion =
-      /\b(?:install\s+(?:kese|kaise|karna|karu|karun|how)|kese\s+install|kaise\s+install)\b/i.test(p) &&
-      !/\b(?:banao|bnao|bana\s*do|bna\s*do|bana\s*de|code\s*karo|build|create)\b/i.test(p);
+      /\b(?:install|instaal|intall|download|export|tarika|tareeka|step|steps|method)\b/i.test(p) &&
+      (/\b(?:kese|kaise|karna|karne|karu|karun|karein|karen|tarika|tareeka|how|method|batao|btado|bata|steps?)\b/i.test(
+        p
+      ) ||
+        /\bapk\s*(?:banao|bnao|bana|banaye|convert)\b/i.test(p)) &&
+      !hasCreationVerb;
     if (isInstallHelpQuestion) return false;
 
     if (
@@ -182,6 +189,14 @@ class DynamicFeatureManager {
     const p = String(rawPrompt || '').toLowerCase().trim();
     if (!p || this.isSelfCodingRequest(p)) return null;
 
+    const isMetaOrInstallOrManageQuery =
+      /\b(?:install|instaal|intall|download|export|tarika|tareeka|kaise\s+install|kese\s+install|delete|remove|hatao|hatado|edit\s+code|view\s+code|code\s+dikhao|apk\s*(?:banao|banaye|convert))\b/i.test(
+        p
+      ) ||
+      (/\b(?:kaise|kese|what\s+is|explain|kya\s+hai)\b/i.test(p) &&
+        !/\b(?:kholo|open|launch|chalao|play|start)\b/i.test(p));
+    if (isMetaOrInstallOrManageQuery) return null;
+
     const enabledFeatures = this.features.filter((f) => f.enabled);
     if (enabledFeatures.length === 0) return null;
 
@@ -197,7 +212,30 @@ class DynamicFeatureManager {
         }
       }
     }
+
+    // Match explicit reference to user's built game/app ("mera banaya game kholo", "jo game banaya wo chalao")
+    const wantsOpenBuiltRef =
+      /\b(?:kholo|open|launch|chalao|play|start|chalu\s*karo)\b/i.test(p) &&
+      /\b(?:banaya|bnaya|banayi|bnayi|banwa|banwaya|mera|meri|apna|my|custom|ye|is|jo)\b/i.test(p) &&
+      /\b(?:game|app|widget|tool)\b/i.test(p);
+    if (wantsOpenBuiltRef) {
+      if (/\bgame\b/i.test(p)) {
+        const gameFeat = enabledFeatures.find((f) => this.isBuiltGameFeature(f));
+        if (gameFeat) return gameFeat;
+      }
+      return enabledFeatures[0];
+    }
+
     return null;
+  }
+
+  public isBuiltGameFeature(feature?: DynamicFeatureSpec | null): boolean {
+    if (!feature) return false;
+    const text = `${feature.name} ${feature.userRequest} ${(feature.triggers || []).join(' ')}`;
+    if (/\b(?:toolkit|optimization|fps\s*monitor|fps\s*&)\b/i.test(text)) {
+      return false;
+    }
+    return /\b(?:game|racing|starfighter|shooter|arcade|snake|khel)\b/i.test(text);
   }
 
   public async generateAndInstallFeature(
@@ -265,10 +303,12 @@ class DynamicFeatureManager {
   }
 
   public buildInstallGuideMarkdown(feature?: DynamicFeatureSpec | null): string {
-    const appLabel = feature?.name ? `**${feature.name}**` : 'is app';
+    const isGame = this.isBuiltGameFeature(feature);
+    const itemType = isGame ? 'game' : 'app';
+    const appLabel = feature?.name ? `**${feature.name}**` : `is ${itemType}`;
     return [
       `#### 📲 ${appLabel} ko Phone par Install / Use Kaise Karein:`,
-      `1. **Instant Run (Inside JARVIS):** Neeche **Launch** button dabayein ya voice trigger bolein.`,
+      `1. **Instant ${isGame ? 'Play' : 'Run'} (Inside JARVIS):** Neeche **Launch** button dabayein ya voice trigger bolein.`,
       `2. **Standalone File (Phone Browser / Home Screen):** **Launch** kholkar **Download .html** button tap karein → Chrome mein kholein → **⋮ (Menu) → Add to Home screen / Install app** chunein.`,
       `3. **Alag Android \`.apk\` File Banana (Real Method):** WebView sandbox seedhe signed APK compile nahi karta; alag APK banane ke liye **View Code** se code copy/export karke **Capacitor (\`npx cap sync android\`) / Android Studio / GitHub Actions** se APK build karein aur phone par install karein.`,
     ].join('\n');
@@ -278,20 +318,22 @@ class DynamicFeatureManager {
     spokenResponse: string;
     displayText: string;
   } {
-    const featName = feature?.name || 'your built app';
+    const isGame = this.isBuiltGameFeature(feature);
+    const noun = isGame ? 'Game' : 'App';
+    const featName = feature?.name || `your built ${noun.toLowerCase()}`;
     const spoken = feature
-      ? `"${featName}" ko chalane aur phone par install karne ke 3 real tarike hain: pehla, chat mein Launch button dabakar seedha JARVIS ke andar chalayein; doosra, Launch modal se Download HTML karke Chrome ke Add to Home Screen se standalone shortcut banayein; aur teesra, alag Android APK banane ke liye View Code se code lekar Android Studio ya Capacitor se build karein.`
-      : 'JARVIS ke banaye app ko install karne ke 3 tarike hain: pehla Launch button se turant chalayein, doosra Download HTML karke Chrome mein Add to Home Screen karein, aur alag Android APK ke liye Android Studio ya Capacitor build use karein.';
+      ? `"${featName}" ko chalane aur phone par install karne ke 3 real tarike hain: pehla, chat mein Launch button dabakar seedha JARVIS ke andar ${isGame ? 'khelein' : 'chalayein'}; doosra, Launch modal se Download HTML karke Chrome ke Add to Home Screen se standalone ${noun.toLowerCase()} shortcut banayein; aur teesra, alag Android APK banane ke liye View Code se code lekar Android Studio ya Capacitor se build karein.`
+      : `JARVIS ke banaye ${noun.toLowerCase()} ko install karne ke 3 tarike hain: pehla Launch button se turant ${isGame ? 'khelein' : 'chalayein'}, doosra Download HTML karke Chrome mein Add to Home Screen karein, aur alag Android APK ke liye Android Studio ya Capacitor build use karein.`;
     const displayText = [
-      `### 📲 App Install Guide${feature?.name ? `: **${feature.name}**` : ''}`,
+      `### 📲 ${noun} Install Guide${feature?.name ? `: **${feature.name}**` : ''}`,
       '',
-      '1. **Turant Chalayein (1-Tap Inside JARVIS):**',
+      `1. **Turant ${isGame ? 'Khelein' : 'Chalayein'} (1-Tap Inside JARVIS):**`,
       feature
         ? `   - Chat mein **"${feature.name}"** card par **Launch** dabayein (ya bolein: \`${feature.triggers?.[0] || feature.name}\`).`
-        : '   - Chat mein banaye gaye app card par **Launch** button dabayein.',
-      '2. **Phone par Standalone App / Home Screen Shortcut Banayein:**',
+        : `   - Chat mein banaye gaye ${noun.toLowerCase()} card par **Launch** button dabayein.`,
+      `2. **Phone par Standalone ${noun} / Home Screen Shortcut Banayein:**`,
       '   - **Launch** modal kholein → upar/neeche **Download .html** tap karein.',
-      '   - Download hui `.html` file ko **Chrome** mein kholein, ya JARVIS Web app mein **Chrome Menu (⋮) → Install app / Add to Home screen** tap karein.',
+      '   - Download hui `.html` file ko **Chrome** mein kholein, ya Chrome Menu **(⋮) → Install app / Add to Home screen** tap karein.',
       '3. **Alag Android `.apk` File Kaise Banayein (Real Native Method):**',
       '   - Koi bhi web sandbox seedhe phone par signed `.apk` compile nahi kar sakta (aur JARVIS fake APK nahi banata).',
       '   - Alag installable `.apk` ke liye **View Code** se HTML/TS code copy karein aur **Capacitor / Android Studio** ya GitHub Actions APK workflow mein wrap karke build karein. Existing APK edit karne ke liye JARVIS ka **No-Root APK Studio** use karein.',

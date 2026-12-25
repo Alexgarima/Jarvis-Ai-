@@ -451,6 +451,8 @@ public class MainActivity extends BridgeActivity {
                         final String liveCtrlAction = pendingLiveControlAction;
                         pendingLiveControlAction = null;
 
+                        final String pendingOAuthUrlOnResume = pendingOAuthRedirectUrl;
+                        pendingOAuthRedirectUrl = null;
                         final String script =
                                 "(function() {" +
                                 "  try {" +
@@ -458,6 +460,9 @@ public class MainActivity extends BridgeActivity {
                                 (flushNotifSync ? "    window.dispatchEvent(new CustomEvent('jarvis-whatsapp-sync'));" : "") +
                                 (bgSyncJson != null ? "    window.dispatchEvent(new CustomEvent('jarvis-live-background-sync', { detail: " + bgSyncJson + " }));" : "") +
                                 (liveCtrlAction != null ? "    window.dispatchEvent(new CustomEvent('jarvis-live-mode-control', { detail: { action: " + JSONObject.quote(liveCtrlAction) + " } }));" : "") +
+                                (pendingOAuthUrlOnResume != null && !pendingOAuthUrlOnResume.isEmpty()
+                                        ? "    window.dispatchEvent(new CustomEvent('jarvis-oauth-redirect', { detail: { callbackUrl: " + JSONObject.quote(pendingOAuthUrlOnResume) + " } }));"
+                                        : "") +
                                 "  } catch (e) {}" +
                                 "})();";
                         activeWebView.evaluateJavascript(script, null);
@@ -2314,6 +2319,39 @@ public class MainActivity extends BridgeActivity {
                         activeOAuthDialog = null;
                     }
                     final android.app.Dialog dialog = new android.app.Dialog(MainActivity.this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+                    final android.widget.LinearLayout container = new android.widget.LinearLayout(MainActivity.this);
+                    container.setOrientation(android.widget.LinearLayout.VERTICAL);
+                    container.setBackgroundColor(0xFF0D0D0D);
+
+                    final android.widget.LinearLayout header = new android.widget.LinearLayout(MainActivity.this);
+                    header.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+                    header.setBackgroundColor(0xFF171717);
+                    header.setPadding(36, 28, 24, 28);
+                    header.setGravity(android.view.Gravity.CENTER_VERTICAL);
+
+                    final android.widget.TextView titleView = new android.widget.TextView(MainActivity.this);
+                    titleView.setText("Google Sign-In (JARVIS)");
+                    titleView.setTextColor(0xFFF4F4F5);
+                    titleView.setTextSize(15f);
+                    android.widget.LinearLayout.LayoutParams titleLp = new android.widget.LinearLayout.LayoutParams(
+                            0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                    header.addView(titleView, titleLp);
+
+                    final android.widget.Button closeBtn = new android.widget.Button(MainActivity.this);
+                    closeBtn.setText("Cancel");
+                    closeBtn.setTextColor(0xFFF87171);
+                    closeBtn.setBackgroundColor(0x00000000);
+                    closeBtn.setTextSize(13f);
+                    closeBtn.setOnClickListener(v -> {
+                        try {
+                            dialog.cancel();
+                        } catch (Exception ignored) {}
+                    });
+                    header.addView(closeBtn);
+                    container.addView(header, new android.widget.LinearLayout.LayoutParams(
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                            android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
+
                     final WebView oauthWebView = new WebView(MainActivity.this);
                     WebSettings ws = oauthWebView.getSettings();
                     ws.setJavaScriptEnabled(true);
@@ -2321,8 +2359,12 @@ public class MainActivity extends BridgeActivity {
                     ws.setSupportMultipleWindows(false);
                     ws.setJavaScriptCanOpenWindowsAutomatically(true);
                     String ua = ws.getUserAgentString();
-                    if (ua != null && ua.contains("; wv")) {
-                        ws.setUserAgentString(ua.replace("; wv", ""));
+                    if (ua != null) {
+                        ua = ua.replaceAll(";\\s*wv", "")
+                                .replaceAll("Version/\\d+\\.\\d+\\s*", "")
+                                .replaceAll("\\s{2,}", " ")
+                                .trim();
+                        ws.setUserAgentString(ua);
                     }
                     CookieManager.getInstance().setAcceptCookie(true);
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
@@ -2332,6 +2374,12 @@ public class MainActivity extends BridgeActivity {
                         private boolean handled = false;
                         private boolean handleCandidate(String url) {
                             if (handled || url == null) return false;
+                            if (url.contains("disallowed_useragent") || url.contains("/signin/rejected")) {
+                                handled = true;
+                                pendingOAuthRedirectUrl = null;
+                                dispatchOAuthRedirectToWebView(null, "Google ne in-app WebView ko block kiya (disallowed_useragent). Kripya Chrome browser login use karein.");
+                                return true;
+                            }
                             if (url.startsWith(cleanPrefix) || url.startsWith("jarvis://oauth2redirect") || url.startsWith("com.jarvis.assistant://oauth2redirect")) {
                                 handled = true;
                                 pendingOAuthRedirectUrl = url;
@@ -2356,7 +2404,9 @@ public class MainActivity extends BridgeActivity {
                             handleCandidate(url);
                         }
                     });
-                    dialog.setContentView(oauthWebView);
+                    container.addView(oauthWebView, new android.widget.LinearLayout.LayoutParams(
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+                    dialog.setContentView(container);
                     dialog.setOnCancelListener(d -> {
                         activeOAuthDialog = null;
                         dispatchOAuthRedirectToWebView(null, "cancelled");

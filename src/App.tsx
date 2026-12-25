@@ -34,7 +34,6 @@ import {
   authManager,
   CustomEmailUser,
   getUserDisplayName,
-  isAndroidNativeEnvironment,
 } from './modules/AuthManager';
 import { backgroundWakeManager } from './modules/BackgroundWakeManager';
 import { Contact } from './modules/CallManager';
@@ -167,6 +166,17 @@ function loadInitialSettings(): JarvisSettings {
       }
     } catch {}
 
+    let allowOfflineVoice = parsed.allowOfflineDeviceVoiceFallback === true;
+    try {
+      const restoreKey = 'jarvis_restore_original_voice_v1';
+      if (!localStorage.getItem(restoreKey)) {
+        localStorage.setItem(restoreKey, '1');
+        if (localStorage.getItem('jarvis_phone_voice_user_pref_v1') !== 'enabled') {
+          allowOfflineVoice = false;
+        }
+      }
+    } catch {}
+
     return {
       ...base,
       ...parsed,
@@ -180,7 +190,7 @@ function loadInitialSettings(): JarvisSettings {
       autoSpeakEnabled: effectiveAutoSpeak,
       interactionMode: effectiveMode,
       selectedSystemVoiceURI: null,
-      allowOfflineDeviceVoiceFallback: parsed.allowOfflineDeviceVoiceFallback === true,
+      allowOfflineDeviceVoiceFallback: allowOfflineVoice,
       permissions: {
         ...defaultPerms,
         ...(parsed.permissions || {}),
@@ -210,14 +220,9 @@ function openExternalSafely(url: string) {
 }
 
 export default function App() {
-  const [currentUser, setCurrentUser] = useState<FirebaseUser | CustomEmailUser | null>(() => {
-    const existing = authManager.getUser();
-    if (existing) return existing;
-    if (isAndroidNativeEnvironment() && !authManager.wasExplicitlySignedOut()) {
-      return authManager.continueWithoutWebsiteLogin();
-    }
-    return null;
-  });
+  const [currentUser, setCurrentUser] = useState<FirebaseUser | CustomEmailUser | null>(() =>
+    authManager.getUser()
+  );
   const [settings, setSettings] = useState<JarvisSettings>(() => loadInitialSettings());
   const [isDark, setIsDark] = useState<boolean>(() => themeManager.isDark());
 
@@ -576,7 +581,7 @@ export default function App() {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         return;
       }
-      const probe = await probeServerHealth();
+      const probe = await probeServerHealth(undefined, attempt === 0 ? 2800 : 4500);
       if (unmounted) return;
       if (probe.ok) {
         if (probe.aiConfigured === false) {
@@ -591,12 +596,12 @@ export default function App() {
       }
       if (
         attempt === 0 &&
-        (probe.errorType === 'timeout' || probe.errorType === 'unknown' || probe.errorType === 'server') &&
+        (probe.errorType === 'timeout' || probe.errorType === 'server') &&
         (typeof navigator === 'undefined' || navigator.onLine !== false)
       ) {
         retryTimer = window.setTimeout(() => {
           void verifyAiServiceHealth(1);
-        }, 2500);
+        }, 2000);
         return;
       }
       if (typeof navigator === 'undefined' || navigator.onLine !== false) {
@@ -608,27 +613,6 @@ export default function App() {
             Boolean(probe.notFoundOrAuthBlocked));
         if (isDefaultApkPreviewBlocked) {
           voiceManager.markNeuralTtsUnavailable(900_000);
-          let userVoicePref = '';
-          try {
-            userVoicePref = String(localStorage.getItem('jarvis_phone_voice_user_pref_v1') || '');
-          } catch {}
-          if (
-            userVoicePref !== 'disabled' &&
-            settingsRef.current.autoSpeakExplicitlyDisabled !== true &&
-            !settingsRef.current.allowOfflineDeviceVoiceFallback
-          ) {
-            voiceManager.setAllowOfflineDeviceFallback(true);
-            setSettings((prev) => {
-              const updated: JarvisSettings = {
-                ...prev,
-                allowOfflineDeviceVoiceFallback: true,
-              };
-              try {
-                localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(updated));
-              } catch {}
-              return updated;
-            });
-          }
           return;
         }
         setStatusNotice(
@@ -2371,6 +2355,9 @@ export default function App() {
                       type="button"
                       onClick={() => {
                         soundEffects.play('confirm');
+                        try {
+                          localStorage.setItem('jarvis_phone_voice_user_pref_v1', 'enabled');
+                        } catch {}
                         voiceManager.unlockAudio();
                         applySettings({
                           ...settingsRef.current,

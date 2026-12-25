@@ -102,9 +102,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   };
 
   const formatFriendlyLoginError = (rawMsg: string): string => {
-    if (!rawMsg) return 'Google sign-in poora nahi ho paaya. Aap bina website link ke bhi JARVIS turant chala sakte hain.';
+    if (!rawMsg) return 'Google sign-in poora nahi ho paaya. Niche "Direct Google Login (No Server Required)" try karein ya bina website link ke JARVIS chalayein.';
     if (/ais-pre-|Auth Gate|HTTP 302|server URL.*locked|public Cloud Run/i.test(rawMsg)) {
-      return 'Website link abhi unavailable hai — iski zaroorat nahi hai! Upar "Start JARVIS (Bina Website Link ke)" button dabakar app turant chalayein.';
+      return 'Default preview server Chrome login ke liye locked hai. Niche "Direct Google Login (No Server Required)" se Google sign-in karein, ya "Start JARVIS (Bina Website Link ke)" dabayein.';
     }
     return rawMsg;
   };
@@ -338,22 +338,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 </div>
               )}
 
-              {isAndroidApk && !loading && (
-                <button
-                  type="button"
-                  onClick={handleInstantLocalStart}
-                  className="w-full min-h-[48px] flex items-center justify-center gap-2 rounded-xl bg-[#10a37f] hover:bg-[#0e906f] text-white font-semibold py-3 px-4 text-sm transition-colors cursor-pointer"
-                >
-                  <Shield className="w-4 h-4 shrink-0" />
-                  <span>Start JARVIS (Bina Website Link ke)</span>
-                </button>
-              )}
-
               <button
                 type="button"
                 onClick={handleGoogleSignIn}
                 disabled={loading}
-                className={`w-full min-h-[48px] flex items-center justify-center gap-3 rounded-xl font-medium py-3 px-4 text-sm transition-colors disabled:opacity-50 cursor-pointer border ${
+                className={`w-full min-h-[48px] flex items-center justify-center gap-3 rounded-xl font-semibold py-3 px-4 text-sm transition-colors disabled:opacity-50 cursor-pointer border ${
                   isDark
                     ? 'bg-white hover:bg-zinc-100 text-zinc-900 border-white/20'
                     : 'bg-zinc-900 hover:bg-zinc-800 text-white border-zinc-900'
@@ -407,11 +396,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 <button
                   type="button"
                   onClick={handleDirectGoogleSignIn}
-                  className={`w-full min-h-[40px] flex items-center justify-center gap-2 rounded-xl border text-xs font-medium cursor-pointer transition-colors ${
+                  className={`w-full min-h-[42px] flex items-center justify-center gap-2 rounded-xl border text-xs font-medium cursor-pointer transition-colors ${
                     errorMsg
-                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/20'
+                      ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/20'
                       : isDark
-                      ? 'border-white/10 text-zinc-300 hover:bg-white/5'
+                      ? 'border-white/10 text-zinc-200 hover:bg-white/5'
                       : 'border-zinc-200 text-zinc-700 hover:bg-zinc-100'
                   }`}
                 >
@@ -420,13 +409,35 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 </button>
               )}
 
+              {isAndroidApk && !loading && (
+                <div className="pt-1 space-y-2">
+                  <div className="flex items-center gap-2 text-[10px] uppercase tracking-wider text-zinc-500">
+                    <div className={`h-px flex-1 ${isDark ? 'bg-white/10' : 'bg-zinc-200'}`} />
+                    <span>ya offline / direct mode</span>
+                    <div className={`h-px flex-1 ${isDark ? 'bg-white/10' : 'bg-zinc-200'}`} />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleInstantLocalStart}
+                    className={`w-full min-h-[42px] flex items-center justify-center gap-2 rounded-xl border font-medium py-2.5 px-4 text-xs transition-colors cursor-pointer ${
+                      isDark
+                        ? 'border-emerald-500/30 bg-[#10a37f]/10 hover:bg-[#10a37f]/20 text-emerald-300'
+                        : 'border-emerald-600/30 bg-emerald-50 hover:bg-emerald-100 text-emerald-800'
+                    }`}
+                  >
+                    <Shield className="w-3.5 h-3.5 shrink-0" />
+                    <span>Start JARVIS (Bina Website Link ke)</span>
+                  </button>
+                </div>
+              )}
+
               <p
                 className={`text-[11px] text-center leading-relaxed ${
                   isDark ? 'text-zinc-400' : 'text-zinc-500'
                 }`}
               >
                 {isAndroidApk
-                  ? 'Phone commands, Photo Editor, Weather, Wikipedia aur Voice Control bina kisi website link ke turant chalte hain.'
+                  ? 'Google account se Chrome ya Direct Login karein — bina kisi website link ke offline mode bhi available hai.'
                   : 'Uses official Google OAuth 2.0. JARVIS never sees or stores your Google password.'}
               </p>
             </div>

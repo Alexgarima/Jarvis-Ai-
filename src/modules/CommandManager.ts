@@ -80,7 +80,7 @@ class CommandManager {
       );
 
     const isInfoQuestionNotControl =
-      (/\b(?:kaise|kyun|kyu|kya\s+hota|how\s+to|how\s+does|why\s+is|why\s+do|what\s+is|explain|difference\s+between|short\s+answer|previously|last\s+question|python|javascript|typescript|java|c\+\+|html|css|sql|bash|script|code|program|algorithm|snippet|syntax)\b/i.test(
+      (/\b(?:kaise|kyun|kyu|kya\s+hota|tarika|tareeka|install\s+(?:kese|kaise|karna|karne|karu|karun)|download\s+(?:kese|kaise|karna|karne|karu)|how\s+to|how\s+does|why\s+is|why\s+do|what\s+is|explain|difference\s+between|short\s+answer|previously|last\s+question|python|javascript|typescript|java|c\+\+|html|css|sql|bash|script|code|program|algorithm|snippet|syntax)\b/i.test(
         rawLower
       ) &&
         !hasExplicitLaunchOrMediaVerb);
@@ -554,7 +554,11 @@ class CommandManager {
       const clickTarget = (clickBeforeMatch?.[1] || clickAfterMatch?.[1] || '')
         .replace(/\b(?:button|par|pe|ko)\b/gi, '')
         .trim();
-      if (clickTarget && !/\b(?:photo|selfie|pic|picture)\b/i.test(clickTarget)) {
+      if (
+        clickTarget &&
+        !/\b(?:photo|selfie|pic|picture)\b/i.test(clickTarget) &&
+        !/\b(?:install|download|tarika|tareeka|banao|game|app|apk)\b/i.test(rawLower)
+      ) {
         return {
           app: liveContext.lastApp || 'Android',
           screen: 'CurrentScreen',
@@ -2274,7 +2278,7 @@ class CommandManager {
     // - "Jarvis Contacts खोलो"
     // - "Jarvis [Any App] खोलो"
     const hasAppBuildOrInstallIntent =
-      /\b(?:banao|bnao|bnado|bna\s*do|bana\s*do|bana\s*de|bna\s*de|build|create|code|install\s+(?:kese|kaise|karna|karu|karun)|tarika\s+batao|kaise\s+install|kese\s+install|fps\s+increase|battery\s+performance)\b/i.test(
+      /\b(?:banao|bnao|bnado|bna\s*do|bana\s*do|bana\s*de|bna\s*de|build|create|code|install\s+(?:kese|kaise|karna|karne|karu|karun)|tarika|tareeka|kaise\s+install|kese\s+install|download\s+(?:kese|kaise|karna|karu)|apk\s*(?:banao|banaye|convert)|fps\s+increase|battery\s+performance)\b/i.test(
         lower
       );
 

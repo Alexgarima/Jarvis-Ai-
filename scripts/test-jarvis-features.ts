@@ -3987,6 +3987,44 @@ test('Android Google Login opens external Chrome browser instead of in-app WebVi
       })
     );
     await assert.rejects(() => signInCancelPromise, /cancel/i);
+
+    // 4c. Server immediately invokes returnToJarvisApp via window.location.replace (no setTimeout gesture loss)
+    assert.ok(serverSrc.includes('window.location.replace(intentUrl)'));
+    assert.ok(serverSrc.includes('fallback=direct'));
+    assert.equal(serverSrc.includes('setTimeout(() => {\n        returnToJarvisApp'), false);
+
+    // 4d. MainActivity flushes pendingOAuthRedirectUrl on resume and detects disallowed_useragent in Direct OAuth
+    assert.ok(mainActivitySrc.includes('pendingOAuthUrlOnResume'));
+    assert.ok(mainActivitySrc.includes('disallowed_useragent'));
+
+    // 4e. LoginScreen places Continue with Google in Chrome before Start JARVIS (Bina Website Link ke)
+    const chromeBtnIdx = loginScreenSrc.indexOf("'Continue with Google in Chrome'");
+    const offlineBtnIdx = loginScreenSrc.indexOf('<span>Start JARVIS (Bina Website Link ke)</span>');
+    assert.ok(chromeBtnIdx > 0 && offlineBtnIdx > chromeBtnIdx, 'Google Chrome Sign-In button must come before offline mode button');
+
+    // 4f. AuthManager consumes pending native redirect on jarvis-native-resume without waiting for timeout
+    let consumedUrl = '';
+    (window as any).JarvisAndroid = {
+      openUrlInChrome: (url: string) => {
+        openedChromeUrls.push(url);
+        return true;
+      },
+      consumePendingOAuthRedirect: () => {
+        const val = consumedUrl;
+        consumedUrl = '';
+        return val;
+      },
+    };
+    const signInResumePromise = authManager.signInWithGoogle();
+    await new Promise((r) => setTimeout(r, 25));
+    const lastOpened = openedChromeUrls[openedChromeUrls.length - 1];
+    const resumeAttemptMatch = lastOpened.match(/attemptId=(oauth_[^&]+)/);
+    const resumeAttemptId = resumeAttemptMatch ? decodeURIComponent(resumeAttemptMatch[1]) : '';
+    consumedUrl = `jarvis://oauth2redirect?status=completed&attemptId=${encodeURIComponent(resumeAttemptId)}&idToken=hdr2.pay2.sig2&accessToken=ya29.resume`;
+    window.dispatchEvent(new CustomEvent('jarvis-native-resume', { detail: {} }));
+    const resumeUser = await signInResumePromise;
+    assert.equal((resumeUser as any).uid, 'u_chrome_1');
+    assert.equal(receivedTokens[receivedTokens.length - 1].idToken, 'hdr2.pay2.sig2');
   } finally {
     authManager.cancelPendingGoogleSignIn();
     (authManager as any).completeFirebaseSignInWithTokens = prevCompleteTokens;
@@ -4475,18 +4513,66 @@ test('Phase 35: Fast 0ms GST/discount/sqrt/unit answers, Hinglish weather/wiki s
     assert.ok(modalSrc.includes('QUICK_STICKERS'), 'PhotoEditorModal must render emoji stickers');
     assert.ok(modalSrc.includes("'image/png'"), 'PhotoEditorModal must support PNG/JPG export switch');
 
-    // 5. Root-cause APK auto-entry (skips LoginScreen unless explicitly signed out) & auto Phone Voice Backup
+    // 5. Restored LoginScreen default + Opt-In Phone Voice Backup (never auto-switches JARVIS voice)
     const { authManager } = await import('../src/modules/AuthManager');
     await authManager.signOut();
     assert.equal(authManager.wasExplicitlySignedOut(), true);
+    assert.equal(authManager.getUser(), null, 'Signed-out user stays null so LoginScreen is shown');
     authManager.continueWithoutWebsiteLogin('Mohit');
     assert.equal(authManager.wasExplicitlySignedOut(), false);
+    assert.ok(authManager.getUser(), 'Explicit Direct Mode still works when user clicks Start JARVIS');
 
     const appSrc = fs.readFileSync(path.join(process.cwd(), 'src/App.tsx'), 'utf8');
     const settingsSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/SettingsModal.tsx'), 'utf8');
-    assert.ok(appSrc.includes('isAndroidNativeEnvironment() && !authManager.wasExplicitlySignedOut()'));
-    assert.ok(appSrc.includes('jarvis_phone_voice_user_pref_v1'));
+    assert.ok(
+      !appSrc.includes('isAndroidNativeEnvironment() && !authManager.wasExplicitlySignedOut()'),
+      'APK startup must NOT auto-bypass LoginScreen'
+    );
+    assert.ok(
+      appSrc.includes('jarvis_restore_original_voice_v1'),
+      'Startup settings loader must restore original JARVIS voice if silently flipped'
+    );
     assert.ok(settingsSrc.includes("'Direct Mode'"));
+
+    // 6. Built-Game Install Guide & Command Precision (never launches game when asking how to install it)
+    const { dynamicFeatureManager } = await import('../src/modules/DynamicFeatureManager');
+    const dummyGame = dynamicFeatureManager.installFeature({
+      name: 'Nitro Drift 3D Racing',
+      description: '3D racing game built by JARVIS',
+      userRequest: 'ek realistic racing game banao',
+      triggers: ['racing game', 'nitro drift', 'game'],
+      executionKind: 'interactive_widget',
+      widgetHtml: '<!DOCTYPE html><html><body>Racing</body></html>',
+      generatedTsCode: '// game',
+      builtBy: 'offline-template',
+    });
+    try {
+      const installGuideRes1 = await aiManager.processCommand(
+        'mene game banwaya is game ko install karne ka tarika batao',
+        [],
+        'Mohit'
+      );
+      assert.equal(installGuideRes1.structuredAction?.element, 'install_guide');
+      assert.ok(installGuideRes1.displayText?.includes('Game Install Guide'));
+      assert.ok(installGuideRes1.displayText?.includes('Download .html'));
+
+      const installGuideRes2 = await aiManager.processCommand(
+        'isko phone me kaise install karu',
+        [],
+        'Mohit'
+      );
+      assert.equal(installGuideRes2.structuredAction?.element, 'install_guide');
+
+      const launchBuiltGameRes = await aiManager.processCommand(
+        'mera banaya hua game kholo',
+        [],
+        'Mohit'
+      );
+      assert.equal(launchBuiltGameRes.structuredAction?.action, 'launch_dynamic_feature');
+      assert.equal(launchBuiltGameRes.dynamicFeatureId, dummyGame.id);
+    } finally {
+      dynamicFeatureManager.deleteFeature(dummyGame.id);
+    }
   } finally {
     globalThis.fetch = prevFetch;
     Object.defineProperty(navigator, 'onLine', { value: prevOnLine, configurable: true });

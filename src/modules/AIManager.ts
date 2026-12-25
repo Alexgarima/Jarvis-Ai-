@@ -1088,22 +1088,43 @@ class AIManager {
         };
       }
 
-      // 0.00c-install. Built App Install / Export Help ("Install kese Karu is app ko")
-      const asksHowToInstallBuiltApp =
-        /\b(?:install|instaal|intall|download|export)\b/i.test(lowerPrompt) &&
-        /\b(?:kese|kaise|karu|karun|karna|karein|karen|tarika|tareeka|step|steps|how|method)\b/i.test(
+      // 0.00c-install. Built App / Game Install / Export Help ("is game ko install karne ka tarika batao", "Install kese Karu")
+      const hasInstallGuideVerb =
+        /\b(?:install|instaal|intall|download|export)\b/i.test(lowerPrompt) ||
+        /\bapk\s*(?:banao|bnao|bana|banaye|convert|file)\b/i.test(lowerPrompt) ||
+        /\bphone\s*(?:me|mein|par)\s*(?:dal|daal|save|chala|rakh|install)\b/i.test(lowerPrompt);
+      const hasHowOrAskPhrase =
+        /\b(?:kese|kaise|karu|karun|karna|karne|karein|karen|tarika|tareeka|step|steps|how|method|bata|batao|btado|bataiye|chahiye)\b/i.test(
           lowerPrompt
-        ) &&
-        (/\b(?:is\s+app|ye\s+app|yeh\s+app|iss\s+app|this\s+app|apne\s+app|banaye|bnaye|bana\s*hua|generated|widget|tool)\b/i.test(
+        );
+      const referencesBuiltItem =
+        /\b(?:is\s+app|ye\s+app|yeh\s+app|iss\s+app|this\s+app|apne\s+app|is\s+game|ye\s+game|yeh\s+game|iss\s+game|this\s+game|banaya|bnaya|banayi|bnayi|banaye|bnaye|banwa|banwaya|banwayi|bana\s*hua|generated|widget|tool|isko|ise|isey|usko|use)\b/i.test(
           lowerPrompt
         ) ||
-          (/\bapp\b/i.test(lowerPrompt) &&
-            !/\b(?:jarvis\s+app|play\s*store|chrome|apk\s+studio)\b/i.test(lowerPrompt) &&
-            dynamicFeatureManager.getAll().length > 0)) &&
-        !/\b(?:banao|bnao|bnado|bna\s*do|bana\s*do|bana\s*de|code\s*karo|build|create)\b/i.test(lowerPrompt);
+        (/\b(?:app|game|khel)\b/i.test(lowerPrompt) &&
+          !/\b(?:jarvis\s+app|play\s*store|chrome|apk\s+studio|free\s*fire|bgmi|pubg|whatsapp|instagram|youtube|spotify|minecraft|gta|roblox|ludo)\b/i.test(
+            lowerPrompt
+          ) &&
+          dynamicFeatureManager.getAll().length > 0);
+      const isNewBuildRequest =
+        /\b(?:banao|bnao|bnado|bna\s*do|bana\s*do|bana\s*de|code\s*karo|build|create)\b/i.test(
+          lowerPrompt
+        ) &&
+        !/\b(?:banaya|bnaya|banayi|bnayi|banaye|bnaye|banwaya|banwayi|banwa)\b/i.test(lowerPrompt) &&
+        !/\bapk\s*(?:banao|bnao|bana|banaye|convert)\b/i.test(lowerPrompt);
+
+      const asksHowToInstallBuiltApp =
+        hasInstallGuideVerb && hasHowOrAskPhrase && referencesBuiltItem && !isNewBuildRequest;
 
       if (asksHowToInstallBuiltApp) {
-        const latestBuiltFeature = dynamicFeatureManager.getAll()[0] || null;
+        const allBuilt = dynamicFeatureManager.getAll();
+        const asksSpecificallyForGame = /\b(?:game|khel)\b/i.test(lowerPrompt);
+        const latestBuiltFeature =
+          (asksSpecificallyForGame
+            ? allBuilt.find((f) => dynamicFeatureManager.isBuiltGameFeature(f))
+            : undefined) ||
+          allBuilt[0] ||
+          null;
         const guide = dynamicFeatureManager.buildInstallGuideResponse(latestBuiltFeature);
         return {
           spokenResponse: guide.spokenResponse,
@@ -1127,7 +1148,7 @@ class AIManager {
                 'No-Root APK Studio kholo',
                 'Self-Evolution Features dikhao',
               ]
-            : ['Mere liye ek calculator app banao', 'No-Root APK Studio kholo'],
+            : ['Ek realistic 3D racing game banao', 'No-Root APK Studio kholo'],
         };
       }
 
@@ -3860,60 +3881,7 @@ class AIManager {
       }
     }
 
-    const memoryContextSnippet = personalMemoryManager.getContextPromptSnippet();
-    const enrichedPrompt = memoryContextSnippet
-      ? `${prompt}${memoryContextSnippet}`
-      : prompt;
-
     let optionalCoords: { latitude: number; longitude: number } | undefined;
-    if (
-      typeof navigator !== 'undefined' &&
-      navigator.onLine !== false &&
-      'geolocation' in navigator &&
-      /\b(?:weather|mausam|मौसम|temperature|taapman|barish|baarish|rain|forecast|near\s+me|aas\s*paas)\b/i.test(
-        prompt
-      )
-    ) {
-      try {
-        const permState =
-          navigator.permissions && typeof navigator.permissions.query === 'function'
-            ? (await navigator.permissions.query({ name: 'geolocation' as PermissionName })).state
-            : 'prompt';
-        if (permState === 'granted') {
-          optionalCoords = await new Promise<{ latitude: number; longitude: number } | undefined>((resolve) => {
-            const timer = window.setTimeout(() => resolve(undefined), 550);
-            navigator.geolocation.getCurrentPosition(
-              (pos) => {
-                window.clearTimeout(timer);
-                resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
-              },
-              () => {
-                window.clearTimeout(timer);
-                resolve(undefined);
-              },
-              { enableHighAccuracy: false, maximumAge: 10 * 60 * 1000, timeout: 500 }
-            );
-          });
-        }
-      } catch {}
-    }
-
-    const payload = JSON.stringify({
-      prompt: enrichedPrompt,
-      userName: userName || 'Boss',
-      persona: companionCtx.persona,
-      voiceType: companionCtx.persona,
-      relationshipMode: companionCtx.relationshipMode,
-      imageBase64: image?.base64,
-      imageMimeType: image?.mimeType || 'image/jpeg',
-      groundingMode: Boolean(options?.groundingMode),
-      autoResearch: options?.autoResearch !== false,
-      coords: optionalCoords,
-      conversationHistory: history.slice(-14).map((msg) => ({
-        role: msg.sender === 'user' ? 'user' : 'model',
-        parts: [{ text: String(msg.displayText || msg.text || '').slice(0, 1200) }],
-      })),
-    });
 
     try {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -3924,8 +3892,8 @@ class AIManager {
         throw offlineErr;
       }
 
-      // Fast circuit-breaker: if APK already confirmed the default unconfigured preview origin is blocked,
-      // avoid waiting on doomed remote fetch/bridge roundtrips and answer via direct public APIs / local helpers.
+      // Fast circuit-breaker BEFORE geolocation wait: if APK already confirmed the default unconfigured preview origin is blocked,
+      // answer casual chat in 0ms or jump directly to Open-Meteo / Wikipedia / News fallbacks.
       if (shouldSkipBlockedRemoteOrigin() && !hasCustomApiOriginOverride()) {
         if (!image) {
           const instantCasual = this.matchCasualGreetingOrConversation(
@@ -3946,6 +3914,69 @@ class AIManager {
         });
         throw fastErr;
       }
+
+      const explicitCityInWeather =
+        /\b([a-zA-Z\u0900-\u097F]{3,28})\s+(?:ka|ki|ke|mein|me|main)\s+(?:mausam|weather|temperature|taapman|barish|baarish|forecast)/i.test(
+          prompt
+        ) ||
+        /\b(?:mausam|weather|temperature|forecast)\s+(?:in|of|for|at|mein|me)\s+([a-zA-Z\u0900-\u097F]{3,28})\b/i.test(
+          prompt
+        );
+
+      if (
+        typeof navigator !== 'undefined' &&
+        navigator.onLine !== false &&
+        'geolocation' in navigator &&
+        !explicitCityInWeather &&
+        /\b(?:weather|mausam|मौसम|temperature|taapman|barish|baarish|rain|forecast|near\s+me|aas\s*paas)\b/i.test(
+          prompt
+        )
+      ) {
+        try {
+          const permState =
+            navigator.permissions && typeof navigator.permissions.query === 'function'
+              ? (await navigator.permissions.query({ name: 'geolocation' as PermissionName })).state
+              : 'prompt';
+          if (permState === 'granted') {
+            optionalCoords = await new Promise<{ latitude: number; longitude: number } | undefined>((resolve) => {
+              const timer = window.setTimeout(() => resolve(undefined), 320);
+              navigator.geolocation.getCurrentPosition(
+                (pos) => {
+                  window.clearTimeout(timer);
+                  resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
+                },
+                () => {
+                  window.clearTimeout(timer);
+                  resolve(undefined);
+                },
+                { enableHighAccuracy: false, maximumAge: 10 * 60 * 1000, timeout: 300 }
+              );
+            });
+          }
+        } catch {}
+      }
+
+      const memoryContextSnippet = personalMemoryManager.getContextPromptSnippet();
+      const enrichedPrompt = memoryContextSnippet
+        ? `${prompt}${memoryContextSnippet}`
+        : prompt;
+
+      const payload = JSON.stringify({
+        prompt: enrichedPrompt,
+        userName: userName || 'Boss',
+        persona: companionCtx.persona,
+        voiceType: companionCtx.persona,
+        relationshipMode: companionCtx.relationshipMode,
+        imageBase64: image?.base64,
+        imageMimeType: image?.mimeType || 'image/jpeg',
+        groundingMode: Boolean(options?.groundingMode),
+        autoResearch: options?.autoResearch !== false,
+        coords: optionalCoords,
+        conversationHistory: history.slice(-14).map((msg) => ({
+          role: msg.sender === 'user' ? 'user' : 'model',
+          parts: [{ text: String(msg.displayText || msg.text || '').slice(0, 1200) }],
+        })),
+      });
 
       let data: JarvisAIResponse | null = null;
       let lastClassifiedError: ClassifiedClientApiError | null = null;
@@ -3987,7 +4018,7 @@ class AIManager {
           const onExternalAbort = () => controller.abort();
           options?.signal?.addEventListener('abort', onExternalAbort, { once: true });
           try {
-            const handshakeMs = isNativeWebViewContext() ? 6500 : 12000;
+            const handshakeMs = isNativeWebViewContext() ? 4500 : 12000;
             handshakeTimeoutId = setTimeout(() => controller.abort(), handshakeMs);
             streamTimeoutId = setTimeout(() => controller.abort(), 45000);
             const res = await fetch(url, {
@@ -4209,6 +4240,7 @@ class AIManager {
               const isFatalAuthOrQuota =
                 classified.type === 'quota' ||
                 classified.type === 'auth' ||
+                classified.type === 'not_found' ||
                 errJson?.code === 'AI_KEY_NOT_CONFIGURED';
               if (isFatalAuthOrQuota) {
                 fatalEndpointError = true;
@@ -4280,6 +4312,7 @@ class AIManager {
                   const isFatalAuthOrQuota =
                     classified.type === 'quota' ||
                     classified.type === 'auth' ||
+                    classified.type === 'not_found' ||
                     errJson?.code === 'AI_KEY_NOT_CONFIGURED';
                   if (isFatalAuthOrQuota) {
                     fatalEndpointError = true;
@@ -4863,14 +4896,14 @@ Bharat mein sabhi platforms par **Indian Railways ka base ticket fare 100% same*
         const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cityQuery)}&count=1&language=en&format=json`;
         let geoJson: any = null;
         const geoController = new AbortController();
-        const geoTimer = setTimeout(() => geoController.abort(), 3800);
+        const geoTimer = setTimeout(() => geoController.abort(), 3200);
         try {
           const geoRes = await fetch(geoUrl, { signal: geoController.signal });
           if (geoRes.ok) {
             geoJson = await geoRes.json();
           }
         } catch {
-          const nativeGeo = await nativeHttpRequestViaBridge(geoUrl, { method: 'GET', timeoutMs: 4200 }).catch(() => null);
+          const nativeGeo = await nativeHttpRequestViaBridge(geoUrl, { method: 'GET', timeoutMs: 3200 }).catch(() => null);
           if (nativeGeo?.ok) {
             try { geoJson = JSON.parse(nativeGeo.body || 'null'); } catch {}
           }
@@ -4894,7 +4927,7 @@ Bharat mein sabhi platforms par **Indian Railways ka base ticket fare 100% same*
 
       const wxUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FKolkata&forecast_days=1`;
       const wxController = new AbortController();
-      const wxTimer = setTimeout(() => wxController.abort(), 4500);
+      const wxTimer = setTimeout(() => wxController.abort(), 3800);
       let wxJson: any = null;
       try {
         const wxRes = await fetch(wxUrl, { signal: wxController.signal });
@@ -4902,7 +4935,7 @@ Bharat mein sabhi platforms par **Indian Railways ka base ticket fare 100% same*
           wxJson = await wxRes.json();
         }
       } catch {
-        const nativeWx = await nativeHttpRequestViaBridge(wxUrl, { method: 'GET', timeoutMs: 4500 }).catch(() => null);
+        const nativeWx = await nativeHttpRequestViaBridge(wxUrl, { method: 'GET', timeoutMs: 3800 }).catch(() => null);
         if (nativeWx?.ok) {
           try { wxJson = JSON.parse(nativeWx.body || 'null'); } catch {}
         }
@@ -4990,12 +5023,12 @@ Bharat mein sabhi platforms par **Indian Railways ka base ticket fare 100% same*
 
       const fetchJsonFast = async (url: string): Promise<any | null> => {
         const ctrl = new AbortController();
-        const t = setTimeout(() => ctrl.abort(), 4000);
+        const t = setTimeout(() => ctrl.abort(), 3500);
         try {
           const r = await fetch(url, { signal: ctrl.signal });
           if (r.ok) return await r.json();
         } catch {
-          const nat = await nativeHttpRequestViaBridge(url, { method: 'GET', timeoutMs: 4200 }).catch(() => null);
+          const nat = await nativeHttpRequestViaBridge(url, { method: 'GET', timeoutMs: 3500 }).catch(() => null);
           if (nat?.ok) {
             try { return JSON.parse(nat.body || 'null'); } catch {}
           }
@@ -5070,7 +5103,7 @@ Bharat mein sabhi platforms par **Indian Railways ka base ticket fare 100% same*
       const rssUrl = 'https://news.google.com/rss?hl=hi&gl=IN&ceid=IN:hi';
       const nativeRes = await nativeHttpRequestViaBridge(rssUrl, {
         method: 'GET',
-        timeoutMs: 6500,
+        timeoutMs: 4500,
       }).catch(() => null);
       if (!nativeRes?.ok || !nativeRes.body) return null;
       const items: Array<{ title: string; link: string }> = [];
@@ -5902,21 +5935,29 @@ Bharat mein sabhi platforms par **Indian Railways ka base ticket fare 100% same*
       };
     }
 
-    // APK, GitHub & App Installation Queries
+    // APK, GitHub & App / Game Installation Queries
     if (
       p.includes('apk') ||
       p.includes('github') ||
       p.includes('release') ||
-      (p.includes('download') && (p.includes('app') || p.includes('kese') || p.includes('kaise'))) ||
+      (p.includes('download') && (p.includes('app') || p.includes('game') || p.includes('kese') || p.includes('kaise'))) ||
       p.includes('install app') ||
-      (/\b(?:install|instaal)\b/i.test(p) && /\b(?:app|widget|tool)\b/i.test(p))
+      p.includes('install game') ||
+      (/\b(?:install|instaal|intall|tarika|tareeka)\b/i.test(p) && /\b(?:app|game|khel|widget|tool|isko|ise|banaya|banwaya)\b/i.test(p))
     ) {
-      const latestFeature = dynamicFeatureManager.getAll()[0] || null;
+      const allBuilt = dynamicFeatureManager.getAll();
+      const wantsGame = /\b(?:game|khel)\b/i.test(p);
+      const latestFeature =
+        (wantsGame
+          ? allBuilt.find((f) => dynamicFeatureManager.isBuiltGameFeature(f))
+          : undefined) ||
+        allBuilt[0] ||
+        null;
       if (
         latestFeature &&
         !p.includes('jarvis') &&
         !p.includes('github') &&
-        (/\b(?:is\s+app|ye\s+app|yeh\s+app|this\s+app|built|banaye|widget|tool)\b/i.test(p) ||
+        (/\b(?:is\s+app|ye\s+app|yeh\s+app|this\s+app|is\s+game|ye\s+game|yeh\s+game|this\s+game|built|banaye|banaya|banwaya|isko|ise|widget|tool|game)\b/i.test(p) ||
           !p.includes('apk'))
       ) {
         const guide = dynamicFeatureManager.buildInstallGuideResponse(latestFeature);

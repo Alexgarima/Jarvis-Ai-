@@ -497,7 +497,10 @@ export interface ServerHealthProbeResult {
   reason: string;
 }
 
-export async function probeServerHealth(originOverride?: string): Promise<ServerHealthProbeResult> {
+export async function probeServerHealth(
+  originOverride?: string,
+  timeoutMs: number = 6500
+): Promise<ServerHealthProbeResult> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return {
       ok: false,
@@ -509,6 +512,7 @@ export async function probeServerHealth(originOverride?: string): Promise<Server
     };
   }
 
+  const effectiveTimeoutMs = Math.max(1500, Math.min(15000, Number(timeoutMs || 6500)));
   const cleanOverride = String(originOverride || '').trim().replace(/\/+$/, '');
   const urls = cleanOverride
     ? [`${cleanOverride}/api/health`]
@@ -522,7 +526,7 @@ export async function probeServerHealth(originOverride?: string): Promise<Server
   for (const url of urls) {
     lastUrl = url;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 6500);
+    const timer = setTimeout(() => controller.abort(), effectiveTimeoutMs);
     try {
       const res = await fetch(url, { signal: controller.signal });
       lastStatus = res.status;
@@ -562,9 +566,10 @@ export async function probeServerHealth(originOverride?: string): Promise<Server
     } catch (err: any) {
       lastErrorType = err?.name === 'AbortError' ? 'timeout' : 'unknown';
       if (err?.name !== 'AbortError' && /^https?:\/\//i.test(url)) {
-        const nativeRes = await nativeHttpRequestViaBridge(url, { method: 'GET', timeoutMs: 6500 }).catch(
-          () => null
-        );
+        const nativeRes = await nativeHttpRequestViaBridge(url, {
+          method: 'GET',
+          timeoutMs: effectiveTimeoutMs,
+        }).catch(() => null);
         if (nativeRes?.handled) {
           lastStatus = nativeRes.status;
           const nativeCt = nativeRes.contentType.toLowerCase();

@@ -595,114 +595,110 @@ class AuthManager {
       document.body.removeChild(a);
     }
 
-    const tokens = await new Promise<{ idToken?: string; accessToken?: string }>((resolve, reject) => {
-      let settled = false;
-      let attempts = 0;
-      const maxAttempts = 120; // 3 minutes timeout
-      let pollingInFlight = false;
-      let pollStoppedByAuthGate = false;
+    const chromeOpenedAt = Date.now();
+    let tokens: { idToken?: string; accessToken?: string };
+    try {
+      tokens = await new Promise<{ idToken?: string; accessToken?: string }>((resolve, reject) => {
+        let settled = false;
+        let attempts = 0;
+        const maxAttempts = 120; // 3 minutes timeout
+        let pollingInFlight = false;
+        let pollStoppedByAuthGate = false;
+        let authGateGraceTimer: ReturnType<typeof setTimeout> | null = null;
 
-      const cleanup = () => {
-        if (this.activeBrowserOAuthCancel === cancelFromOutside) {
-          this.activeBrowserOAuthCancel = null;
-        }
-        clearInterval(interval);
-        if (typeof window !== 'undefined') {
-          window.removeEventListener('message', onPostMessage);
-          window.removeEventListener('jarvis-oauth-redirect', onDeepLinkRedirect as EventListener);
-          window.removeEventListener('jarvis-native-resume', onResumePoll);
-        }
-        if (typeof document !== 'undefined') {
-          document.removeEventListener('visibilitychange', onVisibilityChange);
-        }
-      };
-
-      const finishResolve = (val: { idToken?: string; accessToken?: string }) => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        try {
-          localStorage.removeItem(PENDING_BROWSER_OAUTH_ATTEMPT_KEY);
-        } catch {}
-        resolve(val);
-      };
-
-      const finishReject = (err: Error) => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        try {
-          localStorage.removeItem(PENDING_BROWSER_OAUTH_ATTEMPT_KEY);
-        } catch {}
-        reject(err);
-      };
-
-      const cancelFromOutside = (reason?: string) => {
-        finishReject(new Error(reason || 'Google sign-in cancel kar diya gaya.'));
-      };
-      this.activeBrowserOAuthCancel = cancelFromOutside;
-
-      const pollOnce = async () => {
-        if (settled || pollingInFlight || pollStoppedByAuthGate) return;
-        pollingInFlight = true;
-        try {
-          const outcome = await this.fetchOAuthPollPayload(pollUrl);
-          if (settled) return;
-          if (outcome.kind === 'completed') {
-            finishResolve({ idToken: outcome.idToken, accessToken: outcome.accessToken });
-          } else if (outcome.kind === 'error') {
-            finishReject(new Error(outcome.error || 'Google OAuth failed in Chrome.'));
-          } else if (outcome.kind === 'server_config_error') {
-            // Stop redundant polling when APK fetch hits AI Studio Auth Gate / 404,
-            // while keeping the deep-link listener alive for Chrome's intent:// return!
-            pollStoppedByAuthGate = true;
+        const cleanup = () => {
+          if (this.activeBrowserOAuthCancel === cancelFromOutside) {
+            this.activeBrowserOAuthCancel = null;
           }
-        } finally {
-          pollingInFlight = false;
-        }
-      };
+          clearInterval(interval);
+          if (authGateGraceTimer !== null) {
+            clearTimeout(authGateGraceTimer);
+            authGateGraceTimer = null;
+          }
+          if (typeof window !== 'undefined') {
+            window.removeEventListener('message', onPostMessage);
+            window.removeEventListener('jarvis-oauth-redirect', onDeepLinkRedirect as EventListener);
+            window.removeEventListener('jarvis-native-resume', onResumePoll);
+          }
+          if (typeof document !== 'undefined') {
+            document.removeEventListener('visibilitychange', onVisibilityChange);
+          }
+        };
 
-      const onPostMessage = (ev: MessageEvent) => {
-        if (settled) return;
-        const msg = ev?.data;
-        if (
-          msg &&
-          typeof msg === 'object' &&
-          msg.type === 'jarvis_google_oauth_complete' &&
-          msg.attemptId === attemptId &&
-          (msg.idToken || msg.accessToken)
-        ) {
-          finishResolve({ idToken: msg.idToken, accessToken: msg.accessToken });
-        }
-      };
+        const finishResolve = (val: { idToken?: string; accessToken?: string }) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          try {
+            localStorage.removeItem(PENDING_BROWSER_OAUTH_ATTEMPT_KEY);
+          } catch {}
+          resolve(val);
+        };
 
-      const onDeepLinkRedirect = (event: Event) => {
-        if (settled) return;
-        const detail = (event as CustomEvent)?.detail || {};
-        if (detail.error) {
-          const msg =
-            detail.error === 'cancelled'
-              ? 'Google sign-in Chrome mein cancel kar diya gaya.'
-              : String(detail.error);
-          finishReject(new Error(msg));
-          return;
-        }
-        const cbUrl = String(detail.callbackUrl || '').trim();
-        if (cbUrl) {
+        const finishReject = (err: Error) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          try {
+            localStorage.removeItem(PENDING_BROWSER_OAUTH_ATTEMPT_KEY);
+          } catch {}
+          reject(err);
+        };
+
+        const cancelFromOutside = (reason?: string) => {
+          finishReject(new Error(reason || 'Google sign-in cancel kar diya gaya.'));
+        };
+        this.activeBrowserOAuthCancel = cancelFromOutside;
+
+        const pollOnce = async () => {
+          if (settled || pollingInFlight || pollStoppedByAuthGate) return;
+          pollingInFlight = true;
+          try {
+            const outcome = await this.fetchOAuthPollPayload(pollUrl);
+            if (settled) return;
+            if (outcome.kind === 'completed') {
+              finishResolve({ idToken: outcome.idToken, accessToken: outcome.accessToken });
+            } else if (outcome.kind === 'error') {
+              finishReject(new Error(outcome.error || 'Google OAuth failed in Chrome.'));
+            } else if (outcome.kind === 'server_config_error') {
+              // Stop redundant polling when APK fetch hits AI Studio Auth Gate / 404,
+              // while keeping the deep-link listener alive for Chrome's intent:// return!
+              pollStoppedByAuthGate = true;
+            }
+          } finally {
+            pollingInFlight = false;
+          }
+        };
+
+        const handleCallbackUrl = (cbUrl: string) => {
+          if (!cbUrl || settled) return;
           try {
             const parsed = new URL(cbUrl);
-            const oauthErr = parsed.searchParams.get('error');
+            const hashParams =
+              parsed.hash && parsed.hash.startsWith('#')
+                ? new URLSearchParams(parsed.hash.slice(1))
+                : null;
+            const getParam = (key: string) =>
+              parsed.searchParams.get(key) || hashParams?.get(key) || '';
+
+            const fallbackMode = getParam('fallback');
+            if (fallbackMode === 'direct') {
+              finishReject(new Error('__JARVIS_FALLBACK_DIRECT_OAUTH__'));
+              return;
+            }
+
+            const oauthErr = getParam('error');
             if (oauthErr) {
               const errMsg =
                 oauthErr === 'cancelled' || oauthErr === 'access_denied'
                   ? 'Google sign-in Chrome mein cancel kar diya gaya.'
-                  : parsed.searchParams.get('error_description') || oauthErr;
+                  : getParam('error_description') || oauthErr;
               finishReject(new Error(errMsg));
               return;
             }
-            const dlAttempt = parsed.searchParams.get('attemptId');
-            const dlIdToken = parsed.searchParams.get('idToken') || '';
-            const dlAccessToken = parsed.searchParams.get('accessToken') || '';
+            const dlAttempt = getParam('attemptId');
+            const dlIdToken = getParam('idToken');
+            const dlAccessToken = getParam('accessToken');
             if ((dlIdToken || dlAccessToken) && (!dlAttempt || dlAttempt === attemptId)) {
               finishResolve({
                 idToken: dlIdToken || undefined,
@@ -711,46 +707,115 @@ class AuthManager {
               return;
             }
           } catch {}
+          if (!pollStoppedByAuthGate) {
+            void pollOnce();
+            setTimeout(() => {
+              if (!settled && !pollStoppedByAuthGate) void pollOnce();
+            }, 450);
+          }
+        };
+
+        const onPostMessage = (ev: MessageEvent) => {
+          if (settled) return;
+          const msg = ev?.data;
+          if (
+            msg &&
+            typeof msg === 'object' &&
+            msg.type === 'jarvis_google_oauth_complete' &&
+            msg.attemptId === attemptId &&
+            (msg.idToken || msg.accessToken)
+          ) {
+            finishResolve({ idToken: msg.idToken, accessToken: msg.accessToken });
+          }
+        };
+
+        const onDeepLinkRedirect = (event: Event) => {
+          if (settled) return;
+          const detail = (event as CustomEvent)?.detail || {};
+          if (detail.error) {
+            const msg =
+              detail.error === 'cancelled'
+                ? 'Google sign-in Chrome mein cancel kar diya gaya.'
+                : String(detail.error);
+            finishReject(new Error(msg));
+            return;
+          }
+          const cbUrl = String(detail.callbackUrl || '').trim();
+          if (cbUrl) {
+            handleCallbackUrl(cbUrl);
+          } else if (!pollStoppedByAuthGate) {
+            void pollOnce();
+          }
+        };
+
+        const checkResumeState = () => {
+          if (settled) return;
+          try {
+            const pendingNativeUrl =
+              w?.JarvisAndroid && typeof w.JarvisAndroid.consumePendingOAuthRedirect === 'function'
+                ? String(w.JarvisAndroid.consumePendingOAuthRedirect() || '').trim()
+                : '';
+            if (pendingNativeUrl) {
+              handleCallbackUrl(pendingNativeUrl);
+              return;
+            }
+          } catch {}
+          if (!pollStoppedByAuthGate) {
+            void pollOnce();
+            return;
+          }
+          // When backend polling is blocked by AI Studio Auth Gate and user returns from Chrome,
+          // wait briefly for intent:// deep-link delivery instead of spinning for 3 minutes.
+          if (Date.now() - chromeOpenedAt > 1200 && authGateGraceTimer === null) {
+            authGateGraceTimer = setTimeout(() => {
+              authGateGraceTimer = null;
+              if (settled) return;
+              finishReject(
+                new Error(
+                  'Chrome login complete nahi ho paaya. Niche "Direct Google Login (No Server Required)" button par tap karein, ya Chrome mein login poora karke Return to JARVIS dabayein.'
+                )
+              );
+            }, 1350);
+          }
+        };
+
+        const onResumePoll = () => {
+          checkResumeState();
+        };
+
+        const onVisibilityChange = () => {
+          if (document.visibilityState === 'visible') {
+            checkResumeState();
+          }
+        };
+
+        if (typeof window !== 'undefined') {
+          window.addEventListener('message', onPostMessage);
+          window.addEventListener('jarvis-oauth-redirect', onDeepLinkRedirect as EventListener);
+          window.addEventListener('jarvis-native-resume', onResumePoll);
         }
-        if (!pollStoppedByAuthGate) {
+        if (typeof document !== 'undefined') {
+          document.addEventListener('visibilitychange', onVisibilityChange);
+        }
+
+        const interval = setInterval(() => {
+          if (settled) return;
+          attempts += 1;
+          if (attempts > maxAttempts) {
+            finishReject(
+              new Error('Google sign-in timed out waiting for Chrome authorization. Please try again.')
+            );
+            return;
+          }
           void pollOnce();
-          setTimeout(() => {
-            if (!settled && !pollStoppedByAuthGate) void pollOnce();
-          }, 450);
-        }
-      };
-
-      const onResumePoll = () => {
-        if (!settled) void pollOnce();
-      };
-
-      const onVisibilityChange = () => {
-        if (!settled && document.visibilityState === 'visible') {
-          void pollOnce();
-        }
-      };
-
-      if (typeof window !== 'undefined') {
-        window.addEventListener('message', onPostMessage);
-        window.addEventListener('jarvis-oauth-redirect', onDeepLinkRedirect as EventListener);
-        window.addEventListener('jarvis-native-resume', onResumePoll);
+        }, 1500);
+      });
+    } catch (err: any) {
+      if (err?.message === '__JARVIS_FALLBACK_DIRECT_OAUTH__') {
+        return await this.signInWithGoogleDirectNoServer();
       }
-      if (typeof document !== 'undefined') {
-        document.addEventListener('visibilitychange', onVisibilityChange);
-      }
-
-      const interval = setInterval(() => {
-        if (settled) return;
-        attempts += 1;
-        if (attempts > maxAttempts) {
-          finishReject(
-            new Error('Google sign-in timed out waiting for Chrome authorization. Please try again.')
-          );
-          return;
-        }
-        void pollOnce();
-      }, 1500);
-    });
+      throw err;
+    }
 
     return await this.completeFirebaseSignInWithTokens(tokens);
   }
@@ -881,6 +946,7 @@ class AuthManager {
         clearTimeout(timer);
         if (typeof window !== 'undefined') {
           window.removeEventListener('jarvis-oauth-redirect', onRedirect as EventListener);
+          window.removeEventListener('jarvis-native-resume', checkPendingDirect);
         }
       };
       const finishResolve = (url: string) => {
@@ -920,11 +986,25 @@ class AuthManager {
         }
       };
 
+      const checkPendingDirect = () => {
+        if (settled) return;
+        try {
+          const pending =
+            typeof w.JarvisAndroid.consumePendingOAuthRedirect === 'function'
+              ? String(w.JarvisAndroid.consumePendingOAuthRedirect() || '').trim()
+              : '';
+          if (pending) {
+            finishResolve(pending);
+          }
+        } catch {}
+      };
+
       const timer = setTimeout(() => {
         finishReject(new Error('Google sign-in timed out. Please try again.'));
       }, 180_000);
 
       window.addEventListener('jarvis-oauth-redirect', onRedirect as EventListener);
+      window.addEventListener('jarvis-native-resume', checkPendingDirect);
       w.JarvisAndroid.startDirectInAppGoogleOAuth(String(createData.authUri), callbackPrefix);
     });
 
