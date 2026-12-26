@@ -452,7 +452,6 @@ public class MainActivity extends BridgeActivity {
                         pendingLiveControlAction = null;
 
                         final String pendingOAuthUrlOnResume = pendingOAuthRedirectUrl;
-                        pendingOAuthRedirectUrl = null;
                         final String script =
                                 "(function() {" +
                                 "  try {" +
@@ -461,11 +460,20 @@ public class MainActivity extends BridgeActivity {
                                 (bgSyncJson != null ? "    window.dispatchEvent(new CustomEvent('jarvis-live-background-sync', { detail: " + bgSyncJson + " }));" : "") +
                                 (liveCtrlAction != null ? "    window.dispatchEvent(new CustomEvent('jarvis-live-mode-control', { detail: { action: " + JSONObject.quote(liveCtrlAction) + " } }));" : "") +
                                 (pendingOAuthUrlOnResume != null && !pendingOAuthUrlOnResume.isEmpty()
-                                        ? "    window.dispatchEvent(new CustomEvent('jarvis-oauth-redirect', { detail: { callbackUrl: " + JSONObject.quote(pendingOAuthUrlOnResume) + " } }));"
-                                        : "") +
-                                "  } catch (e) {}" +
+                                        ? "    window.__JARVIS_OAUTH_ACK__ = false;" +
+                                          "    window.__JARVIS_PENDING_OAUTH_URL__ = " + JSONObject.quote(pendingOAuthUrlOnResume) + ";" +
+                                          "    window.dispatchEvent(new CustomEvent('jarvis-oauth-redirect', { detail: { callbackUrl: window.__JARVIS_PENDING_OAUTH_URL__ } }));" +
+                                          "    return String(window.__JARVIS_OAUTH_ACK__ === true);"
+                                        : "    return 'false';") +
+                                "  } catch (e) { return 'false'; }" +
                                 "})();";
-                        activeWebView.evaluateJavascript(script, null);
+                        activeWebView.evaluateJavascript(script, result -> {
+                            if (pendingOAuthUrlOnResume != null && !pendingOAuthUrlOnResume.isEmpty()
+                                    && ("\"true\"".equals(result) || "true".equals(result))
+                                    && pendingOAuthUrlOnResume.equals(pendingOAuthRedirectUrl)) {
+                                pendingOAuthRedirectUrl = null;
+                            }
+                        });
                         dispatchPendingWakeCommand();
                         dispatchPendingAssistLaunch();
                         if (pendingCallAssistantLaunch || !"IDLE".equals(JarvisCallStateReceiver.getLastCallState())) {

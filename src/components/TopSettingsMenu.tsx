@@ -126,11 +126,11 @@ export const TopSettingsMenu: React.FC<TopSettingsMenuProps> = ({
   const displayName =
     currentUser?.displayName || (userName && userName.trim() ? userName : 'Mohit');
 
-  const textPrimary = isDark ? 'text-zinc-100' : 'text-zinc-900';
-  const textSecondary = isDark ? 'text-zinc-300' : 'text-zinc-700';
-  const textMuted = isDark ? 'text-zinc-400' : 'text-zinc-500';
-  const rowHover = isDark ? 'hover:bg-white/[0.06]' : 'hover:bg-zinc-100';
-  const borderSubtle = isDark ? 'border-white/[0.08]' : 'border-zinc-200';
+  const textPrimary = isDark ? 'text-slate-100' : 'text-slate-900';
+  const textSecondary = isDark ? 'text-slate-300' : 'text-slate-700';
+  const textMuted = isDark ? 'text-slate-400' : 'text-slate-500';
+  const rowHover = isDark ? 'hover:bg-sky-400/10' : 'hover:bg-blue-50';
+  const borderSubtle = isDark ? 'border-sky-400/14' : 'border-blue-100';
 
   const secondaryTools = [
     ...(onOpenApkStudio
@@ -158,15 +158,15 @@ export const TopSettingsMenu: React.FC<TopSettingsMenuProps> = ({
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex justify-start animate-fade-in font-sans select-none ${
-        isDark ? 'bg-black/70' : 'bg-zinc-900/25'
+      className={`fixed inset-0 z-50 flex justify-start animate-fade-in font-sans select-none backdrop-blur-sm ${
+        isDark ? 'bg-[#020612]/72' : 'bg-slate-900/25'
       }`}
     >
       <div
-        className={`w-[82vw] max-w-[320px] h-full flex flex-col border-r relative overflow-hidden ${
+        className={`w-[82vw] max-w-[320px] h-full flex flex-col border-r relative overflow-hidden pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] backdrop-blur-xl ${
           isDark
-            ? 'bg-[#121212] text-zinc-100 border-white/[0.08]'
-            : 'bg-white text-zinc-900 border-zinc-200'
+            ? 'bg-[#060f22]/96 text-slate-100 border-sky-400/15 shadow-[16px_0_48px_rgba(2,6,23,0.65)]'
+            : 'bg-white/98 text-slate-900 border-blue-100 shadow-xl'
         }`}
       >
         {/* Minimal Drawer Header */}
@@ -204,7 +204,7 @@ export const TopSettingsMenu: React.FC<TopSettingsMenuProps> = ({
                 className={`w-full min-h-[46px] px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left transition-colors cursor-pointer ${rowHover}`}
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <Terminal className="w-[18px] h-[18px] shrink-0 text-[#10a37f]" />
+                  <Terminal className="w-[18px] h-[18px] shrink-0 text-sky-400" />
                   <div className="min-w-0">
                     <span className={`text-sm font-medium block truncate ${textPrimary}`}>
                       JARVIS Terminal
@@ -278,7 +278,7 @@ export const TopSettingsMenu: React.FC<TopSettingsMenuProps> = ({
                 className={`w-full min-h-[46px] px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left transition-colors cursor-pointer ${rowHover}`}
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <Wand2 className="w-[18px] h-[18px] shrink-0 text-[#10a37f]" />
+                  <Wand2 className="w-[18px] h-[18px] shrink-0 text-cyan-400" />
                   <div className="min-w-0">
                     <span className={`text-sm font-medium block truncate ${textPrimary}`}>
                       Photo Editor Studio
@@ -313,7 +313,7 @@ export const TopSettingsMenu: React.FC<TopSettingsMenuProps> = ({
                 <div className="min-h-[44px] px-3 py-1.5 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-3 min-w-0">
                     {autoSpeakEnabled ? (
-                      <Volume2 className="w-[18px] h-[18px] text-[#10a37f] shrink-0" />
+                      <Volume2 className="w-[18px] h-[18px] text-sky-400 shrink-0" />
                     ) : (
                       <VolumeX className={`w-[18px] h-[18px] shrink-0 ${textMuted}`} />
                     )}
@@ -330,12 +330,12 @@ export const TopSettingsMenu: React.FC<TopSettingsMenuProps> = ({
                       soundEffects.play('confirm');
                       onToggleAutoSpeak();
                     }}
-                    className={`w-11 h-6 rounded-full transition-colors relative p-0.5 cursor-pointer shrink-0 ${
+                    className={`w-11 h-6 rounded-full transition-all relative p-0.5 cursor-pointer shrink-0 ${
                       autoSpeakEnabled
-                        ? 'bg-[#10a37f]'
+                        ? 'bg-gradient-to-r from-blue-600 to-sky-500 shadow-[0_0_12px_rgba(56,189,248,0.35)]'
                         : isDark
-                        ? 'bg-zinc-700'
-                        : 'bg-zinc-300'
+                        ? 'bg-slate-700'
+                        : 'bg-slate-300'
                     }`}
                   >
                     <div
@@ -352,7 +352,7 @@ export const TopSettingsMenu: React.FC<TopSettingsMenuProps> = ({
                   <div className="flex items-center gap-3 min-w-0">
                     <Mic
                       className={`w-[18px] h-[18px] shrink-0 ${
-                        backgroundLiveListeningEnabled ? 'text-[#10a37f]' : textMuted
+                        backgroundLiveListeningEnabled ? 'text-sky-400' : textMuted
                       }`}
                     />
                     <div className="min-w-0">
@@ -375,12 +375,12 @@ export const TopSettingsMenu: React.FC<TopSettingsMenuProps> = ({
                       soundEffects.play('confirm');
                       onToggleBackgroundLiveListening();
                     }}
-                    className={`w-11 h-6 rounded-full transition-colors relative p-0.5 cursor-pointer shrink-0 ${
+                    className={`w-11 h-6 rounded-full transition-all relative p-0.5 cursor-pointer shrink-0 ${
                       backgroundLiveListeningEnabled
-                        ? 'bg-[#10a37f]'
+                        ? 'bg-gradient-to-r from-blue-600 to-sky-500 shadow-[0_0_12px_rgba(56,189,248,0.35)]'
                         : isDark
-                        ? 'bg-zinc-700'
-                        : 'bg-zinc-300'
+                        ? 'bg-slate-700'
+                        : 'bg-slate-300'
                     }`}
                   >
                     <div
@@ -397,7 +397,7 @@ export const TopSettingsMenu: React.FC<TopSettingsMenuProps> = ({
                   <div className="flex items-center gap-3 min-w-0">
                     <Layers
                       className={`w-[18px] h-[18px] shrink-0 ${
-                        floatingOrbEnabled ? 'text-[#10a37f]' : textMuted
+                        floatingOrbEnabled ? 'text-sky-400' : textMuted
                       }`}
                     />
                     <div className="min-w-0">
@@ -420,12 +420,12 @@ export const TopSettingsMenu: React.FC<TopSettingsMenuProps> = ({
                       soundEffects.play('confirm');
                       onToggleFloatingOrb();
                     }}
-                    className={`w-11 h-6 rounded-full transition-colors relative p-0.5 cursor-pointer shrink-0 ${
+                    className={`w-11 h-6 rounded-full transition-all relative p-0.5 cursor-pointer shrink-0 ${
                       floatingOrbEnabled
-                        ? 'bg-[#10a37f]'
+                        ? 'bg-gradient-to-r from-blue-600 to-sky-500 shadow-[0_0_12px_rgba(56,189,248,0.35)]'
                         : isDark
-                        ? 'bg-zinc-700'
-                        : 'bg-zinc-300'
+                        ? 'bg-slate-700'
+                        : 'bg-slate-300'
                     }`}
                   >
                     <div
@@ -485,7 +485,7 @@ export const TopSettingsMenu: React.FC<TopSettingsMenuProps> = ({
         {/* Clean Bottom Account & Settings Footer */}
         <div
           className={`p-3 border-t space-y-1 shrink-0 ${borderSubtle} ${
-            isDark ? 'bg-[#121212]' : 'bg-white'
+            isDark ? 'bg-[#050c1d]/95' : 'bg-white'
           }`}
         >
           <button
@@ -495,8 +495,10 @@ export const TopSettingsMenu: React.FC<TopSettingsMenuProps> = ({
           >
             <div className="flex items-center gap-2.5 min-w-0">
               <div
-                className={`w-8 h-8 rounded-full flex items-center justify-center font-semibold text-xs shrink-0 overflow-hidden ${
-                  isDark ? 'bg-[#262626] text-zinc-100' : 'bg-zinc-200 text-zinc-800'
+                className={`w-8 h-8 rounded-full flex items-center justify-center font-semibold text-xs shrink-0 overflow-hidden border ${
+                  isDark
+                    ? 'bg-sky-500/18 border-sky-400/25 text-sky-200'
+                    : 'bg-blue-100 border-blue-200 text-blue-800'
                 }`}
               >
                 {currentUser?.photoURL ? (

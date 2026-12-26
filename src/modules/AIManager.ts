@@ -32,6 +32,7 @@ import { liveVoiceSessionManager } from './LiveVoiceSessionManager';
 import { terminalManager } from './TerminalManager';
 import { voiceManager } from './VoiceManager';
 import { astrologyManager } from './AstrologyManager';
+import { offlineAIManager } from './OfflineAIManager';
 import {
   ClassifiedClientApiError,
   ClientApiErrorType,
@@ -3884,6 +3885,62 @@ class AIManager {
     let optionalCoords: { latitude: number; longitude: number } | undefined;
 
     try {
+      const offlineSnap = offlineAIManager.getSnapshot();
+      const isLiveFeedQuery =
+        intentClassifier.isWeatherQuery(prompt.toLowerCase()) ||
+        /\b(?:news|khabar|khabrein|samachar|समाचार|खबर|headlines|taaza|traffic|live\s+score)\b/i.test(prompt);
+      const isCasualWhileOffline =
+        !image &&
+        Boolean(this.matchCasualGreetingOrConversation(prompt, priorPersona, priorRelationship));
+
+      const shouldUseDedicatedOfflineEngine =
+        offlineSnap.preference === 'offline' ||
+        (offlineSnap.effectiveOffline && !isLiveFeedQuery && !isCasualWhileOffline);
+
+      if (shouldUseDedicatedOfflineEngine) {
+        if (image?.base64) {
+          return {
+            spokenResponse:
+              'Abhi Offline Mode active hai. Photo AI analysis ke liye internet chahiye, lekin aap local Photo Editor studio offline use kar sakte hain.',
+            displayText:
+              '### 📡 Offline Mode Active\n\nCloud **Photo AI Analysis** ke liye internet connection zaroori hai. Offline mein aap local **Photo Editor Studio** use kar sakte hain ya Online mode mein switch karein.',
+            sessionTitle: 'Offline · Photo Analysis',
+            structuredAction: {
+              app: 'JARVIS',
+              screen: 'HUD',
+              element: 'offline_ai',
+              action: 'none',
+              confirmationRequired: false,
+            },
+          };
+        }
+
+        const recentCtx = history.slice(-6).map((m) => ({
+          sender: (m.sender === 'user' ? 'user' : 'jarvis') as 'user' | 'jarvis',
+          text: String(m.displayText || m.text || ''),
+        }));
+        const offlineRes = await offlineAIManager.generateOfflineResponse(
+          prompt,
+          userName || 'Boss',
+          recentCtx
+        );
+        return {
+          spokenResponse: offlineRes.spokenResponse,
+          displayText: offlineRes.displayText,
+          sessionTitle:
+            offlineRes.engineUsed === 'local_llm'
+              ? `Offline LLM · ${offlineRes.modelName}`
+              : 'Offline Assistant',
+          structuredAction: {
+            app: 'JARVIS',
+            screen: 'HUD',
+            element: 'offline_ai',
+            action: 'none',
+            confirmationRequired: false,
+          },
+        };
+      }
+
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         const offlineErr = new Error('Internet connection band hai') as Error & {
           classifiedError?: ClassifiedClientApiError;

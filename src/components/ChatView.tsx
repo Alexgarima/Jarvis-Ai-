@@ -184,14 +184,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
       {/* Contextual Search Filter Bar */}
       {showSearchBar && (
         <div
-          className={`px-3 sm:px-6 py-2 border-b transition-colors ${
-            isDark ? 'bg-[#121212] border-white/[0.07]' : 'bg-zinc-50 border-zinc-200'
+          className={`px-3 sm:px-6 py-2.5 border-b backdrop-blur-md transition-colors ${
+            isDark ? 'bg-[#060d1f]/90 border-sky-400/15' : 'bg-blue-50/80 border-blue-100'
           }`}
         >
           <div className="max-w-3xl mx-auto relative flex items-center">
             <Search
               className={`w-4 h-4 absolute left-3 pointer-events-none ${
-                isDark ? 'text-zinc-400' : 'text-zinc-500'
+                isDark ? 'text-sky-400/80' : 'text-blue-500'
               }`}
             />
             <input
@@ -200,10 +200,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="Search messages across chats..."
-              className={`w-full rounded-xl pl-9 pr-9 py-1.5 text-xs sm:text-sm focus:outline-none border ${
+              className={`w-full rounded-xl pl-9 pr-9 py-2 text-xs sm:text-sm focus:outline-none border transition-colors ${
                 isDark
-                  ? 'bg-[#1c1c1c] border-white/10 text-zinc-100 placeholder-zinc-500'
-                  : 'bg-white border-zinc-300 text-zinc-900 placeholder-zinc-400'
+                  ? 'bg-[#0c1a36]/80 border-sky-400/20 text-slate-100 placeholder-slate-400 focus:border-sky-400/50'
+                  : 'bg-white border-blue-200 text-slate-900 placeholder-slate-400 focus:border-blue-500'
               }`}
             />
             <button
@@ -214,8 +214,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
               }}
               className={`absolute right-2 p-1 rounded-lg cursor-pointer ${
                 isDark
-                  ? 'text-zinc-400 hover:text-white hover:bg-white/10'
-                  : 'text-zinc-500 hover:text-zinc-900 hover:bg-zinc-200'
+                  ? 'text-slate-400 hover:text-white hover:bg-sky-400/15'
+                  : 'text-slate-500 hover:text-slate-900 hover:bg-blue-100'
               }`}
               title="Close search filter"
               aria-label="Close search filter"
@@ -263,8 +263,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       <div
                         className={`w-full max-w-[92%] sm:max-w-[78%] rounded-[22px] p-3 border space-y-2 ${
                           isDark
-                            ? 'bg-[#212121] border-white/15 text-zinc-100'
-                            : 'bg-white border-zinc-300 text-zinc-900'
+                            ? 'bg-[#0b1936] border-sky-400/25 text-slate-100'
+                            : 'bg-white border-blue-200 text-slate-900 shadow-sm'
                         }`}
                       >
                         <textarea
@@ -274,8 +274,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           autoFocus
                           className={`w-full rounded-xl px-3 py-2 text-[14px] leading-relaxed resize-y focus:outline-none border ${
                             isDark
-                              ? 'bg-[#171717] border-white/10 text-zinc-100'
-                              : 'bg-zinc-50 border-zinc-200 text-zinc-900'
+                              ? 'bg-[#060f24] border-sky-400/20 text-slate-100 focus:border-sky-400/50'
+                              : 'bg-blue-50/50 border-blue-200 text-slate-900'
                           }`}
                         />
                         <div className="flex items-center justify-end gap-2">
@@ -287,8 +287,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                             }}
                             className={`px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer ${
                               isDark
-                                ? 'text-zinc-300 hover:bg-white/10'
-                                : 'text-zinc-600 hover:bg-zinc-100'
+                                ? 'text-slate-300 hover:bg-sky-400/12'
+                                : 'text-slate-600 hover:bg-blue-50'
                             }`}
                           >
                             Cancel
@@ -304,7 +304,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                               setEditDraft('');
                               onEditAndResendMessage?.(msg.id, cleaned);
                             }}
-                            className="px-3.5 py-1.5 rounded-xl text-xs font-medium bg-[#10a37f] hover:bg-[#0e906f] text-white cursor-pointer disabled:opacity-40"
+                            className="liquid-send-btn px-3.5 py-1.5 rounded-xl text-xs font-medium text-white cursor-pointer disabled:opacity-40"
                           >
                             Save & Send
                           </button>
@@ -313,10 +313,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     ) : (
                       <>
                         <div
-                          className={`max-w-[85%] sm:max-w-[74%] rounded-[22px] px-4 py-2.5 select-text ${
+                          className={`max-w-[85%] sm:max-w-[74%] rounded-[22px] rounded-tr-md px-4 py-2.5 select-text border transition-all ${
                             isDark
-                              ? 'bg-[#2f2f2f] text-zinc-100'
-                              : 'bg-zinc-100 text-zinc-900'
+                              ? 'liquid-chat-user-bubble border-sky-400/28 text-slate-50 shadow-[0_8px_24px_rgba(37,99,235,0.2)]'
+                              : 'bg-gradient-to-br from-blue-600 to-sky-600 border-blue-500 text-white shadow-sm'
                           }`}
                         >
                           {msg.imageUrl && (
@@ -336,10 +336,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
                             onClick={() => handleCopyMessage(msg.id, plainContent)}
                             className={`p-1.5 rounded-lg text-xs cursor-pointer ${
                               copiedMsgId === msg.id
-                                ? 'text-emerald-500'
+                                ? 'text-cyan-400'
                                 : isDark
-                                ? 'text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06]'
-                                : 'text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100'
+                                ? 'text-slate-400 hover:text-sky-200 hover:bg-sky-400/10'
+                                : 'text-slate-500 hover:text-blue-700 hover:bg-blue-50'
                             }`}
                             title="Copy message"
                             aria-label="Copy message"
@@ -360,8 +360,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                               }}
                               className={`p-1.5 rounded-lg text-xs cursor-pointer ${
                                 isDark
-                                  ? 'text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06]'
-                                  : 'text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100'
+                                  ? 'text-slate-400 hover:text-sky-200 hover:bg-sky-400/10'
+                                  : 'text-slate-500 hover:text-blue-700 hover:bg-blue-50'
                               }`}
                               title="Edit & resend"
                               aria-label="Edit & resend"
@@ -388,18 +388,18 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   <div className="flex-1 min-w-0">
                     {/* Quiet Inline Header */}
                     <div
-                      className={`flex items-center gap-2 mb-1 text-xs ${
-                        isDark ? 'text-zinc-400' : 'text-zinc-500'
+                      className={`flex items-center gap-2 mb-1.5 text-xs ${
+                        isDark ? 'text-slate-400' : 'text-slate-500'
                       }`}
                     >
                       <span
-                        className={`font-semibold ${
-                          isDark ? 'text-zinc-200' : 'text-zinc-800'
+                        className={`font-semibold tracking-[0.06em] ${
+                          isDark ? 'text-sky-300' : 'text-blue-700'
                         }`}
                       >
                         JARVIS
                       </span>
-                      <span>·</span>
+                      <span className="opacity-50">·</span>
                       <span className="font-mono text-[11px] tabular-nums">
                         {new Date(msg.timestamp).toLocaleTimeString([], {
                           hour: '2-digit',
@@ -408,25 +408,31 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       </span>
                       {isStreamingThis && (
                         <span
-                          className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"
+                          className="inline-block w-1.5 h-1.5 rounded-full bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.85)] animate-pulse"
                           aria-label="Streaming response"
                         />
                       )}
                     </div>
 
-                    {/* Natural Unboxed Markdown Response */}
-                    <div className={isDark ? 'text-zinc-100' : 'text-zinc-800'}>
+                    {/* Sleek Dark Glass Assistant Response */}
+                    <div
+                      className={`rounded-2xl rounded-tl-md px-4 py-3 border ${
+                        isDark
+                          ? 'liquid-chat-ai-bubble border-sky-400/14 text-slate-100'
+                          : 'bg-white border-blue-100 text-slate-800 shadow-[0_2px_12px_rgba(37,99,235,0.06)]'
+                      }`}
+                    >
                       {isRegeneratingThis ? (
                         <div
                           className={`flex items-center gap-2 text-sm py-1 ${
-                            isDark ? 'text-zinc-400' : 'text-zinc-500'
+                            isDark ? 'text-sky-300/80' : 'text-blue-600'
                           }`}
                         >
                           <span>Regenerating response</span>
                           <span className="inline-flex gap-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-current animate-thinking-dot-1" />
-                            <span className="w-1.5 h-1.5 rounded-full bg-current animate-thinking-dot-2" />
-                            <span className="w-1.5 h-1.5 rounded-full bg-current animate-thinking-dot-3" />
+                            <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-thinking-dot-1" />
+                            <span className="w-1.5 h-1.5 rounded-full bg-sky-400 animate-thinking-dot-2" />
+                            <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-thinking-dot-3" />
                           </span>
                         </div>
                       ) : (
@@ -443,10 +449,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         }
                         className={`min-w-[36px] min-h-[36px] px-2 rounded-lg flex items-center gap-1.5 text-xs transition-colors cursor-pointer ${
                           copiedMsgId === msg.id
-                            ? 'text-emerald-500'
+                            ? 'text-cyan-400'
                             : isDark
-                            ? 'text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06]'
-                            : 'text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100'
+                            ? 'text-slate-400 hover:text-sky-200 hover:bg-sky-400/10'
+                            : 'text-slate-500 hover:text-blue-700 hover:bg-blue-50'
                         }`}
                         title="Copy response"
                         aria-label="Copy response"
@@ -488,10 +494,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         }}
                         className={`min-w-[36px] min-h-[36px] px-2 rounded-lg flex items-center gap-1.5 text-xs transition-colors cursor-pointer ${
                           isThisMsgSpeaking
-                            ? 'text-rose-500 bg-rose-500/10'
+                            ? 'text-rose-400 bg-rose-500/12'
                             : isDark
-                            ? 'text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06]'
-                            : 'text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100'
+                            ? 'text-slate-400 hover:text-sky-200 hover:bg-sky-400/10'
+                            : 'text-slate-500 hover:text-blue-700 hover:bg-blue-50'
                         }`}
                         title={isThisMsgSpeaking ? 'Stop speaking' : 'Read aloud'}
                         aria-label={isThisMsgSpeaking ? 'Stop speaking' : 'Read aloud'}
@@ -519,10 +525,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           }}
                           className={`min-w-[36px] min-h-[36px] px-2 rounded-lg flex items-center gap-1.5 text-xs transition-colors cursor-pointer disabled:opacity-40 ${
                             msg.status === 'cancelled'
-                              ? 'text-[#10a37f] bg-[#10a37f]/10 hover:bg-[#10a37f]/20 font-medium'
+                              ? 'text-sky-400 bg-sky-500/12 hover:bg-sky-500/20 font-medium'
                               : isDark
-                              ? 'text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06]'
-                              : 'text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100'
+                              ? 'text-slate-400 hover:text-sky-200 hover:bg-sky-400/10'
+                              : 'text-slate-500 hover:text-blue-700 hover:bg-blue-50'
                           }`}
                           title={msg.status === 'cancelled' ? 'Retry request' : 'Regenerate response'}
                           aria-label={msg.status === 'cancelled' ? 'Retry request' : 'Regenerate response'}
@@ -548,10 +554,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           }}
                           className={`min-w-[36px] min-h-[36px] px-2 rounded-lg flex items-center gap-1.5 text-xs transition-colors cursor-pointer disabled:opacity-40 ${
                             continuingMsgId === msg.id
-                              ? 'text-[#10a37f] bg-[#10a37f]/10'
+                              ? 'text-sky-400 bg-sky-500/12'
                               : isDark
-                              ? 'text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06]'
-                              : 'text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100'
+                              ? 'text-slate-400 hover:text-sky-200 hover:bg-sky-400/10'
+                              : 'text-slate-500 hover:text-blue-700 hover:bg-blue-50'
                           }`}
                           title="Continue generating response"
                           aria-label="Continue generating response"
@@ -572,10 +578,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         onClick={() => handleShareMessage(msg.id, plainContent)}
                         className={`min-w-[36px] min-h-[36px] px-2 rounded-lg flex items-center gap-1.5 text-xs transition-colors cursor-pointer ${
                           sharedMsgId === msg.id
-                            ? 'text-emerald-500'
+                            ? 'text-cyan-400'
                             : isDark
-                            ? 'text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06]'
-                            : 'text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100'
+                            ? 'text-slate-400 hover:text-sky-200 hover:bg-sky-400/10'
+                            : 'text-slate-500 hover:text-blue-700 hover:bg-blue-50'
                         }`}
                         title="Share response"
                         aria-label="Share response"
@@ -598,7 +604,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                             soundEffects.play('click');
                             onRetryMessage(msg.id);
                           }}
-                          className="min-h-[36px] px-2.5 rounded-lg flex items-center gap-1.5 text-xs font-medium bg-[#10a37f] text-white hover:bg-[#0e906f] transition-colors cursor-pointer disabled:opacity-40"
+                          className="liquid-send-btn min-h-[36px] px-2.5 rounded-lg flex items-center gap-1.5 text-xs font-medium text-white transition-all cursor-pointer disabled:opacity-40"
                           title="Retry failed command"
                         >
                           <RotateCw className="w-3.5 h-3.5" />
@@ -611,15 +617,15 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     {researchMeta && (
                       <div
                         className={`mt-2.5 pt-2.5 border-t flex flex-wrap items-center justify-between gap-2 text-xs ${
-                          isDark ? 'border-white/[0.07]' : 'border-zinc-200'
+                          isDark ? 'border-sky-400/12' : 'border-blue-100'
                         }`}
                       >
                         <span
                           className={`flex items-center gap-1.5 ${
-                            isDark ? 'text-zinc-400' : 'text-zinc-600'
+                            isDark ? 'text-slate-400' : 'text-slate-600'
                           }`}
                         >
-                          <Globe className="w-3.5 h-3.5 text-emerald-500" />
+                          <Globe className="w-3.5 h-3.5 text-sky-400" />
                           <span>
                             {researchMeta.mode === 'google_search'
                               ? 'Google Research'
@@ -634,7 +640,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         {researchMeta.checkedAt && (
                           <span
                             className={`text-[11px] font-mono tabular-nums ${
-                              isDark ? 'text-zinc-500' : 'text-zinc-400'
+                              isDark ? 'text-slate-500' : 'text-slate-400'
                             }`}
                           >
                             {(() => {
@@ -664,16 +670,16 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         return (
                           <div
                             className={`mt-3 pt-3 border-t flex flex-col gap-2 ${
-                              isDark ? 'border-white/[0.07]' : 'border-zinc-200'
+                              isDark ? 'border-sky-400/12' : 'border-blue-100'
                             }`}
                           >
                             <div className="flex items-center justify-between gap-2 text-xs">
                               <span
                                 className={`font-medium flex items-center gap-1.5 ${
-                                  isDark ? 'text-zinc-300' : 'text-zinc-700'
+                                  isDark ? 'text-slate-300' : 'text-slate-700'
                                 }`}
                               >
-                                <Compass className="w-3.5 h-3.5 text-emerald-500" />
+                                <Compass className="w-3.5 h-3.5 text-sky-400" />
                                 <span>
                                   {msg.sourceLinks.some(
                                     (l) => l.category === 'shopping'
@@ -688,7 +694,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                               </span>
                               <span
                                 className={`text-[11px] font-mono tabular-nums ${
-                                  isDark ? 'text-zinc-500' : 'text-zinc-400'
+                                  isDark ? 'text-slate-500' : 'text-slate-400'
                                 }`}
                               >
                                 {msg.sourceLinks.length} links
@@ -712,32 +718,32 @@ export const ChatView: React.FC<ChatViewProps> = ({
                                     onClick={() => soundEffects.play('click')}
                                     className={`group p-2.5 rounded-xl border transition-colors flex items-center justify-between gap-2.5 text-left no-underline cursor-pointer ${
                                       isDark
-                                        ? 'bg-[#171717] hover:bg-[#212121] border-white/[0.08]'
-                                        : 'bg-zinc-50 hover:bg-zinc-100 border-zinc-200'
+                                        ? 'bg-[#09152b]/85 hover:bg-[#0e2040] border-sky-400/14'
+                                        : 'bg-blue-50/50 hover:bg-blue-50 border-blue-100'
                                     }`}
                                   >
                                     <div className="flex items-center gap-2.5 min-w-0">
                                       <div
                                         className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                                          isDark ? 'bg-white/[0.06]' : 'bg-white'
+                                          isDark ? 'bg-sky-400/12' : 'bg-white'
                                         }`}
                                       >
                                         {isShopping ? (
-                                          <ShoppingBag className="w-3.5 h-3.5 text-amber-500" />
+                                          <ShoppingBag className="w-3.5 h-3.5 text-amber-400" />
                                         ) : isTrain || isMetro ? (
-                                          <Train className="w-3.5 h-3.5 text-emerald-500" />
+                                          <Train className="w-3.5 h-3.5 text-sky-400" />
                                         ) : isFlight ? (
-                                          <Plane className="w-3.5 h-3.5 text-teal-500" />
+                                          <Plane className="w-3.5 h-3.5 text-cyan-400" />
                                         ) : isBus ? (
-                                          <Bus className="w-3.5 h-3.5 text-emerald-500" />
+                                          <Bus className="w-3.5 h-3.5 text-sky-400" />
                                         ) : (
-                                          <ExternalLink className="w-3.5 h-3.5 text-emerald-500" />
+                                          <ExternalLink className="w-3.5 h-3.5 text-sky-400" />
                                         )}
                                       </div>
                                       <div className="min-w-0">
                                         <span
                                           className={`text-xs font-medium block truncate ${
-                                            isDark ? 'text-zinc-200' : 'text-zinc-900'
+                                            isDark ? 'text-slate-200' : 'text-slate-900'
                                           }`}
                                         >
                                           {link.platform}
@@ -745,7 +751,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                                         </span>
                                         <p
                                           className={`text-[11px] truncate max-w-[220px] sm:max-w-[340px] ${
-                                            isDark ? 'text-zinc-400' : 'text-zinc-500'
+                                            isDark ? 'text-slate-400' : 'text-slate-500'
                                           }`}
                                         >
                                           {link.title}
@@ -754,7 +760,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                                     </div>
                                     <ExternalLink
                                       className={`w-3.5 h-3.5 shrink-0 ${
-                                        isDark ? 'text-zinc-400' : 'text-zinc-500'
+                                        isDark ? 'text-slate-400' : 'text-slate-500'
                                       }`}
                                     />
                                   </a>
@@ -774,8 +780,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                                 }}
                                 className={`w-full min-h-[36px] py-1.5 px-3 rounded-xl text-xs font-medium flex items-center justify-between transition-colors cursor-pointer ${
                                   isDark
-                                    ? 'bg-white/[0.04] hover:bg-white/[0.08] text-zinc-300'
-                                    : 'bg-zinc-100 hover:bg-zinc-200 text-zinc-700'
+                                    ? 'bg-sky-400/8 hover:bg-sky-400/14 text-sky-200'
+                                    : 'bg-blue-50 hover:bg-blue-100 text-blue-800'
                                 }`}
                               >
                                 <span>
@@ -799,21 +805,21 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       <div
                         className={`mt-3 p-3.5 rounded-2xl border flex flex-col gap-2.5 ${
                           isDark
-                            ? 'bg-[#171717] border-white/10'
-                            : 'bg-zinc-50 border-zinc-200'
+                            ? 'bg-[#09152b]/90 border-sky-400/18'
+                            : 'bg-blue-50/50 border-blue-100'
                         }`}
                       >
                         <div className="flex items-center gap-3">
                           <div className="w-9 h-9 rounded-xl bg-amber-500/15 flex items-center justify-center shrink-0">
-                            <Download className="w-4 h-4 text-amber-500" />
+                            <Download className="w-4 h-4 text-amber-400" />
                           </div>
                           <div className="min-w-0 flex-1">
-                            <span className="text-[11px] font-medium text-amber-500 block">
+                            <span className="text-[11px] font-medium text-amber-400 block">
                               Not installed · Google Play Store
                             </span>
                             <p
                               className={`text-sm font-semibold truncate ${
-                                isDark ? 'text-white' : 'text-zinc-900'
+                                isDark ? 'text-white' : 'text-slate-900'
                               }`}
                             >
                               {msg.missingAppOffer.appName}
@@ -822,17 +828,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         </div>
 
                         {msg.missingAppOffer.status === 'installing' ? (
-                          <div className="flex items-center gap-2 text-xs text-emerald-500 font-medium">
+                          <div className="flex items-center gap-2 text-xs text-cyan-400 font-medium">
                             <Check className="w-4 h-4" />
                             <span>Opening Google Play Store...</span>
                           </div>
                         ) : msg.missingAppOffer.status === 'cancelled' ? (
                           <div
                             className={`flex items-center gap-2 text-xs ${
-                              isDark ? 'text-zinc-400' : 'text-zinc-500'
+                              isDark ? 'text-slate-400' : 'text-slate-500'
                             }`}
                           >
-                            <X className="w-4 h-4 text-rose-500" />
+                            <X className="w-4 h-4 text-rose-400" />
                             <span>Installation cancelled.</span>
                           </div>
                         ) : (
@@ -842,7 +848,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                               onClick={() =>
                                 onInstallApp && onInstallApp(msg.missingAppOffer!)
                               }
-                              className="flex-1 min-h-[40px] flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-[#10a37f] hover:bg-[#0e906f] text-xs font-medium text-white cursor-pointer"
+                              className="liquid-send-btn flex-1 min-h-[40px] flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-medium text-white cursor-pointer"
                             >
                               <Download className="w-3.5 h-3.5" />
                               <span>Install</span>
@@ -856,8 +862,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                               }
                               className={`flex-1 min-h-[40px] flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border text-xs font-medium cursor-pointer ${
                                 isDark
-                                  ? 'bg-[#212121] hover:bg-[#2a2a2a] border-white/10 text-zinc-200'
-                                  : 'bg-white hover:bg-zinc-100 border-zinc-300 text-zinc-700'
+                                  ? 'bg-[#0e2040] hover:bg-[#142c54] border-sky-400/18 text-slate-200'
+                                  : 'bg-white hover:bg-blue-50 border-blue-200 text-slate-700'
                               }`}
                             >
                               <span>Cancel</span>
@@ -878,11 +884,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         <div
                           className={`mt-3 p-3.5 rounded-2xl border flex flex-col gap-2.5 ${
                             isDark
-                              ? 'bg-[#171717] border-white/10'
-                              : 'bg-zinc-50 border-zinc-200'
+                              ? 'bg-[#09152b]/90 border-sky-400/20'
+                              : 'bg-blue-50/50 border-blue-100'
                           }`}
                         >
-                          <div className="flex items-center gap-2 text-xs font-medium text-emerald-500">
+                          <div className="flex items-center gap-2 text-xs font-medium text-cyan-400">
                             <Code2 className="w-4 h-4 shrink-0" />
                             <span>
                               {resolvedFeat?.name
@@ -899,7 +905,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                                 soundEffects.play('confirm');
                                 onLaunchDynamicFeature?.(msg.dynamicFeatureId!);
                               }}
-                              className="flex-1 min-w-[120px] min-h-[38px] px-3 py-1.5 rounded-xl bg-[#10a37f] hover:bg-[#0e906f] text-white text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer"
+                              className="liquid-send-btn flex-1 min-w-[120px] min-h-[38px] px-3 py-1.5 rounded-xl text-white text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer"
                             >
                               <Play className="w-3.5 h-3.5 fill-current" />
                               <span>{isGameFeat ? 'Play Game Preview' : 'Launch'}</span>
@@ -913,8 +919,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                                 }}
                                 className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
                                   isDark
-                                    ? 'bg-[#212121] border-emerald-500/30 text-emerald-300 hover:bg-[#2a2a2a]'
-                                    : 'bg-white border-emerald-300 text-emerald-700 hover:bg-emerald-50'
+                                    ? 'bg-[#0e2040] border-sky-400/30 text-sky-300 hover:bg-[#142c54]'
+                                    : 'bg-white border-blue-300 text-blue-700 hover:bg-blue-50'
                                 }`}
                               >
                                 <Download className="w-3.5 h-3.5" />
@@ -929,15 +935,15 @@ export const ChatView: React.FC<ChatViewProps> = ({
                               }}
                               className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
                                 isDark
-                                  ? 'bg-[#212121] border-white/10 text-zinc-200 hover:bg-[#2a2a2a]'
-                                  : 'bg-white border-zinc-300 text-zinc-700 hover:bg-zinc-100'
+                                  ? 'bg-[#0e2040] border-sky-400/18 text-slate-200 hover:bg-[#142c54]'
+                                  : 'bg-white border-blue-200 text-slate-700 hover:bg-blue-50'
                               }`}
                             >
                               <Code2 className="w-3.5 h-3.5" />
                               <span>View Code</span>
                             </button>
                           </div>
-                      </div>
+                        </div>
                       );
                     })()}
 
@@ -946,12 +952,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       <div
                         className={`mt-3 p-3.5 rounded-2xl border flex flex-col gap-2 ${
                           isDark
-                            ? 'bg-[#171717] border-white/10'
-                            : 'bg-zinc-50 border-zinc-200'
+                            ? 'bg-[#09152b]/90 border-sky-400/18'
+                            : 'bg-blue-50/50 border-blue-100'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-medium text-emerald-500 flex items-center gap-1.5">
+                          <span className="text-xs font-medium text-cyan-400 flex items-center gap-1.5">
                             <ShieldCheck className="w-4 h-4" />
                             <span>Auto-Fix Applied</span>
                           </span>
@@ -962,7 +968,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                               onOpenSelfEvolution?.('heal');
                             }}
                             className={`text-xs underline cursor-pointer ${
-                              isDark ? 'text-zinc-300' : 'text-zinc-700'
+                              isDark ? 'text-sky-300' : 'text-blue-700'
                             }`}
                           >
                             Shield Log
@@ -973,10 +979,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
                             <li
                               key={fIdx}
                               className={`flex items-start gap-1.5 ${
-                                isDark ? 'text-zinc-300' : 'text-zinc-700'
+                                isDark ? 'text-slate-300' : 'text-slate-700'
                               }`}
                             >
-                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
+                              <CheckCircle2 className="w-3.5 h-3.5 text-cyan-400 shrink-0 mt-0.5" />
                               <span>{fix}</span>
                             </li>
                           ))}
@@ -989,7 +995,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       <div
                         className={`mt-3 p-3.5 rounded-2xl border flex items-center justify-between gap-3 ${
                           isDark
-                            ? 'bg-amber-500/10 border-amber-500/25'
+                            ? 'bg-amber-500/10 border-amber-400/25'
                             : 'bg-amber-50 border-amber-200'
                         }`}
                       >
@@ -999,7 +1005,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                             <p className="text-xs font-semibold truncate">
                               Vedic Janam Kundli &amp; Jyotish Studio
                             </p>
-                            <p className={`text-[11px] truncate ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                            <p className={`text-[11px] truncate ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
                               Lagna Chart, 9-Graha Table, Mahadasha &amp; Future Q&amp;A
                             </p>
                           </div>
@@ -1014,7 +1020,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                               onExecuteAction(action);
                             }
                           }}
-                          className="px-3 py-1.5 rounded-xl bg-[#10a37f] hover:bg-[#0e906f] text-white text-xs font-medium shrink-0 cursor-pointer"
+                          className="liquid-send-btn px-3 py-1.5 rounded-xl text-white text-xs font-medium shrink-0 cursor-pointer"
                         >
                           Open Kundli
                         </button>
@@ -1028,16 +1034,16 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         <div
                           className={`mt-3 rounded-2xl p-3 border flex flex-col gap-2 text-xs ${
                             isDark
-                              ? 'bg-[#171717] border-white/10 text-zinc-300'
-                              : 'bg-zinc-50 border-zinc-200 text-zinc-700'
+                              ? 'bg-[#09152b]/90 border-sky-400/18 text-slate-300'
+                              : 'bg-blue-50/50 border-blue-100 text-slate-700'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-medium">
+                            <span className="font-medium text-sky-300">
                               {action.app} · {action.action}
                             </span>
                             {action.confirmationRequired && (
-                              <span className="flex items-center gap-1 text-[11px] text-amber-500 font-medium">
+                              <span className="flex items-center gap-1 text-[11px] text-amber-400 font-medium">
                                 <ShieldAlert className="w-3.5 h-3.5" />
                                 Confirm required
                               </span>
@@ -1046,7 +1052,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           {action.text && (
                             <p
                               className={`text-xs truncate ${
-                                isDark ? 'text-zinc-400' : 'text-zinc-500'
+                                isDark ? 'text-slate-400' : 'text-slate-500'
                               }`}
                             >
                               “{action.text}”
@@ -1061,8 +1067,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                               }}
                               className={`flex-1 min-h-[36px] flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-xl border text-xs font-medium cursor-pointer ${
                                 isDark
-                                  ? 'bg-[#212121] hover:bg-[#2a2a2a] text-zinc-200 border-white/10'
-                                  : 'bg-white hover:bg-zinc-100 text-zinc-700 border-zinc-300'
+                                  ? 'bg-[#0e2040] hover:bg-[#142c54] text-slate-200 border-sky-400/18'
+                                  : 'bg-white hover:bg-blue-50 text-slate-700 border-blue-200'
                               }`}
                             >
                               <ExternalLink className="w-3.5 h-3.5" />
@@ -1075,7 +1081,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                                 soundEffects.play('confirm');
                                 onExecuteAction(action);
                               }}
-                              className="flex-1 min-h-[36px] flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-xl bg-[#10a37f] hover:bg-[#0e906f] text-xs text-white font-medium cursor-pointer"
+                              className="liquid-send-btn flex-1 min-h-[36px] flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-xl text-xs text-white font-medium cursor-pointer"
                             >
                               <Play className="w-3 h-3 fill-current" />
                               <span>Run</span>
@@ -1098,8 +1104,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                               }}
                               className={`px-3 py-1.5 rounded-xl text-xs border transition-colors cursor-pointer text-left ${
                                 isDark
-                                  ? 'bg-[#171717] hover:bg-[#212121] border-white/[0.08] text-zinc-300'
-                                  : 'bg-zinc-50 hover:bg-zinc-100 border-zinc-200 text-zinc-700'
+                                  ? 'bg-[#09152b]/85 hover:bg-[#10254a] border-sky-400/16 text-slate-200'
+                                  : 'bg-blue-50/70 hover:bg-blue-100 border-blue-200 text-blue-900'
                               }`}
                             >
                               {item}
@@ -1113,23 +1119,25 @@ export const ChatView: React.FC<ChatViewProps> = ({
             })
           )}
 
-          {/* Subtle Inline Thinking Indicator */}
+          {/* Futuristic Inline Thinking Indicator */}
           {isThinking && !regeneratingMsgId && !streamingMsgId && (
             <div className="flex items-start gap-3 sm:gap-3.5 animate-fade-in">
               <div className="pt-0.5 shrink-0">
                 <JarvisAvatar size="sm" />
               </div>
-              <div className="flex-1 pt-1">
+              <div className="flex-1 pt-0.5">
                 <div
-                  className={`inline-flex items-center gap-2 text-sm ${
-                    isDark ? 'text-zinc-400' : 'text-zinc-500'
+                  className={`inline-flex items-center gap-2.5 px-4 py-2.5 rounded-2xl rounded-tl-md border text-sm ${
+                    isDark
+                      ? 'liquid-chat-ai-bubble border-sky-400/20 text-sky-200/90'
+                      : 'bg-white border-blue-100 text-blue-700 shadow-sm'
                   }`}
                 >
                   <span>Soch raha hoon</span>
-                  <span className="inline-flex gap-1 items-center">
-                    <span className="w-1.5 h-1.5 rounded-full bg-current animate-thinking-dot-1" />
-                    <span className="w-1.5 h-1.5 rounded-full bg-current animate-thinking-dot-2" />
-                    <span className="w-1.5 h-1.5 rounded-full bg-current animate-thinking-dot-3" />
+                  <span className="inline-flex gap-1.5 items-center">
+                    <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 shadow-[0_0_6px_rgba(34,211,238,0.9)] animate-thinking-dot-1" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-sky-400 shadow-[0_0_6px_rgba(56,189,248,0.9)] animate-thinking-dot-2" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shadow-[0_0_6px_rgba(59,130,246,0.9)] animate-thinking-dot-3" />
                   </span>
                 </div>
               </div>
@@ -1148,10 +1156,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
             soundEffects.play('click');
             bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
           }}
-          className={`absolute bottom-3 right-4 z-20 w-9 h-9 rounded-full border shadow-md flex items-center justify-center transition-colors cursor-pointer ${
+          className={`absolute bottom-3 right-4 z-20 w-9 h-9 rounded-full border shadow-lg flex items-center justify-center transition-colors cursor-pointer backdrop-blur-md ${
             isDark
-              ? 'bg-[#212121] border-white/15 text-zinc-200 hover:bg-[#2a2a2a]'
-              : 'bg-white border-zinc-300 text-zinc-700 hover:bg-zinc-100'
+              ? 'bg-[#0b1936]/90 border-sky-400/28 text-sky-200 hover:bg-[#132952]'
+              : 'bg-white/95 border-blue-200 text-blue-700 hover:bg-blue-50'
           }`}
           title="Scroll to latest message"
           aria-label="Scroll to latest message"

@@ -1,5 +1,18 @@
-export type OrbState = 'idle' | 'listening' | 'thinking' | 'speaking' | 'executing' | 'paused';
+export type OrbState =
+  | 'idle'
+  | 'listening'
+  | 'thinking'
+  | 'speaking'
+  | 'executing'
+  | 'paused'
+  | 'switching'
+  | 'model_loading';
 export type LiveModePhase = OrbState;
+
+export type OfflineModePreference = 'auto' | 'online' | 'offline';
+export type ConnectionModeState = 'online' | 'offline' | 'switching';
+export type VoiceLanguageOption = 'auto' | 'hi' | 'hinglish' | 'en';
+export type CustomVoiceEngineType = 'acoustic_calibration' | 'neural_clone_server';
 
 export type AppPermissionKey =
   | 'open_apps'
@@ -305,6 +318,14 @@ export interface ClonedVoiceData {
   sampleDurationSec?: number;
   sampleText?: string;
   isRealMic?: boolean;
+  engineType?: CustomVoiceEngineType;
+  consentConfirmed?: boolean;
+  consentConfirmedAt?: number;
+  sampleId?: string;
+  sampleCount?: number;
+  languagePreference?: VoiceLanguageOption;
+  cloneServerUrl?: string;
+  profileName?: string;
 }
 
 export interface VoiceProfile {

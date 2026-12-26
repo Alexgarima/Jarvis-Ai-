@@ -295,10 +295,16 @@ class AuthManager {
     if (typeof window === 'undefined') return;
     try {
       const w = window as any;
-      const pendingUrl =
+      const nativePendingUrl =
         w.JarvisAndroid && typeof w.JarvisAndroid.consumePendingOAuthRedirect === 'function'
           ? String(w.JarvisAndroid.consumePendingOAuthRedirect() || '').trim()
           : '';
+      const globalPendingUrl = String(w.__JARVIS_PENDING_OAUTH_URL__ || '').trim();
+      if (globalPendingUrl) {
+        w.__JARVIS_PENDING_OAUTH_URL__ = '';
+        w.__JARVIS_OAUTH_ACK__ = true;
+      }
+      const pendingUrl = nativePendingUrl || globalPendingUrl;
       const savedSessionId = localStorage.getItem(PENDING_OAUTH_SESSION_KEY);
       if (pendingUrl && savedSessionId && pendingUrl.includes('code=')) {
         localStorage.removeItem(PENDING_OAUTH_SESSION_KEY);
@@ -731,6 +737,10 @@ class AuthManager {
 
         const onDeepLinkRedirect = (event: Event) => {
           if (settled) return;
+          if (typeof window !== 'undefined') {
+            (window as any).__JARVIS_OAUTH_ACK__ = true;
+            (window as any).__JARVIS_PENDING_OAUTH_URL__ = '';
+          }
           const detail = (event as CustomEvent)?.detail || {};
           if (detail.error) {
             const msg =
@@ -970,6 +980,10 @@ class AuthManager {
       this.activeBrowserOAuthCancel = cancelFn;
 
       const onRedirect = (ev: Event) => {
+        if (typeof window !== 'undefined') {
+          (window as any).__JARVIS_OAUTH_ACK__ = true;
+          (window as any).__JARVIS_PENDING_OAUTH_URL__ = '';
+        }
         const detail = (ev as CustomEvent)?.detail || {};
         if (detail.error) {
           finishReject(

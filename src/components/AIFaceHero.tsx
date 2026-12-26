@@ -36,25 +36,25 @@ export const AIFaceHero: React.FC<AIFaceHeroProps> = ({
     <button
       type="button"
       onClick={onClick}
-      className={`group relative w-20 h-20 rounded-full flex items-center justify-center transition-all cursor-pointer border focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+      className={`group relative w-20 h-20 rounded-full flex items-center justify-center transition-all cursor-pointer border focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
         isListening
-          ? 'bg-rose-500/15 border-rose-500/40 text-rose-500'
+          ? 'bg-cyan-500/15 border-cyan-400/50 text-cyan-300 shadow-[0_0_24px_rgba(34,211,238,0.28)]'
           : isSpeaking
-          ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-500'
+          ? 'bg-blue-500/20 border-sky-400/50 text-sky-300 shadow-[0_0_24px_rgba(56,189,248,0.28)]'
           : isDark
-          ? 'bg-[#171717] border-white/10 hover:border-white/20 text-zinc-100'
-          : 'bg-zinc-100 border-zinc-200 hover:border-zinc-300 text-zinc-800'
+          ? 'bg-[#0b152a] border-sky-400/20 hover:border-sky-400/45 text-sky-100'
+          : 'bg-blue-50 border-blue-200 hover:border-blue-300 text-blue-700'
       }`}
       style={{ transform: `scale(${scale})` }}
       title="Start Voice Conversation"
       aria-label="Activate JARVIS Live Voice Mode"
     >
       {isThinking ? (
-        <Loader2 className="w-7 h-7 animate-spin text-emerald-500" />
+        <Loader2 className="w-7 h-7 animate-spin text-sky-400" />
       ) : isSpeaking ? (
-        <Volume2 className="w-7 h-7 text-emerald-500" />
+        <Volume2 className="w-7 h-7 text-cyan-400" />
       ) : (
-        <Mic className={`w-7 h-7 ${isListening ? 'text-rose-500' : 'text-emerald-500'}`} />
+        <Mic className={`w-7 h-7 ${isListening ? 'text-cyan-300' : 'text-sky-400'}`} />
       )}
     </button>
   );
@@ -80,7 +80,7 @@ export const JarvisAvatar: React.FC<JarvisAvatarProps> = ({
     size === 'sm'
       ? 'w-7 h-7'
       : size === 'lg'
-      ? 'w-12 h-12'
+      ? 'w-14 h-14'
       : 'w-9 h-9';
 
   return (
@@ -91,10 +91,10 @@ export const JarvisAvatar: React.FC<JarvisAvatarProps> = ({
       }`}
     >
       <div
-        className={`w-full h-full rounded-full overflow-hidden border flex items-center justify-center bg-[#171717] transition-all ${
+        className={`w-full h-full rounded-full overflow-hidden border flex items-center justify-center bg-[#081228] transition-all ${
           isSpeaking
-            ? 'border-emerald-500 ring-2 ring-emerald-500/30'
-            : 'border-white/12 dark:border-white/12'
+            ? 'border-cyan-400 ring-2 ring-cyan-400/40 shadow-[0_0_16px_rgba(34,211,238,0.4)]'
+            : 'border-sky-400/25'
         }`}
       >
         {!imgError ? (
@@ -106,7 +106,7 @@ export const JarvisAvatar: React.FC<JarvisAvatarProps> = ({
             className="w-full h-full object-cover"
           />
         ) : (
-          <span className="text-[11px] font-semibold tracking-tight text-emerald-400">
+          <span className="text-[11px] font-semibold tracking-tight text-sky-300">
             J
           </span>
         )}

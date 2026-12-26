@@ -33,24 +33,24 @@ const CodeBlock: React.FC<CodeBlockProps> = ({ code, language, isDark }) => {
 
   return (
     <div
-      className={`my-3 rounded-xl overflow-hidden border text-[13px] ${
+      className={`my-3 rounded-2xl overflow-hidden border text-[13px] ${
         isDark
-          ? 'bg-[#171717] border-white/10 text-zinc-100'
-          : 'bg-zinc-900 border-zinc-800 text-zinc-100'
+          ? 'bg-[#060e20]/95 border-sky-400/18 text-slate-100 shadow-[0_8px_24px_rgba(2,6,23,0.45)]'
+          : 'bg-slate-900 border-slate-800 text-slate-100'
       }`}
     >
-      <div className="flex items-center justify-between px-3.5 py-2 bg-[#212121] border-b border-white/10 text-[11px] text-zinc-400">
-        <span className="font-mono lowercase">{language || 'code'}</span>
+      <div className="flex items-center justify-between px-3.5 py-2 bg-[#0c1934] border-b border-sky-400/15 text-[11px] text-slate-400">
+        <span className="font-mono lowercase text-sky-300/90">{language || 'code'}</span>
         <button
           type="button"
           onClick={handleCopy}
-          className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md hover:bg-white/10 text-zinc-300 hover:text-white transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md hover:bg-sky-400/12 text-slate-300 hover:text-white transition-colors cursor-pointer"
           aria-label="Copy code"
         >
           {copied ? (
             <>
-              <Check className="w-3.5 h-3.5 text-emerald-400" />
-              <span className="text-emerald-400">Copied</span>
+              <Check className="w-3.5 h-3.5 text-cyan-400" />
+              <span className="text-cyan-400">Copied</span>
             </>
           ) : (
             <>
@@ -101,7 +101,7 @@ function renderInlineFormatting(text: string, isDark: boolean): React.ReactNode 
               loading="lazy"
               referrerPolicy="no-referrer"
               className={`max-h-72 rounded-xl border object-contain ${
-                isDark ? 'border-white/10 bg-[#171717]' : 'border-zinc-200 bg-zinc-50'
+                isDark ? 'border-sky-400/18 bg-[#081326]' : 'border-blue-200 bg-slate-50'
               }`}
             />
           </span>
@@ -122,8 +122,8 @@ function renderInlineFormatting(text: string, isDark: boolean): React.ReactNode 
             rel="noopener noreferrer"
             className={`underline underline-offset-2 font-medium break-words ${
               isDark
-                ? 'text-emerald-400 hover:text-emerald-300'
-                : 'text-emerald-700 hover:text-emerald-800'
+                ? 'text-sky-400 hover:text-sky-300'
+                : 'text-blue-700 hover:text-blue-800'
             }`}
           >
             {linkMatch[1]}
@@ -146,8 +146,8 @@ function renderInlineFormatting(text: string, isDark: boolean): React.ReactNode 
               rel="noopener noreferrer"
               className={`underline underline-offset-2 break-all ${
                 isDark
-                  ? 'text-emerald-400 hover:text-emerald-300'
-                  : 'text-emerald-700 hover:text-emerald-800'
+                  ? 'text-sky-400 hover:text-sky-300'
+                  : 'text-blue-700 hover:text-blue-800'
               }`}
             >
               {cleanedUrl}
@@ -165,8 +165,8 @@ function renderInlineFormatting(text: string, isDark: boolean): React.ReactNode 
           key={idx}
           className={`px-1.5 py-0.5 rounded-md font-mono text-[0.86em] ${
             isDark
-              ? 'bg-white/10 text-zinc-100'
-              : 'bg-zinc-200/75 text-zinc-900'
+              ? 'bg-sky-400/12 text-sky-100 border border-sky-400/15'
+              : 'bg-blue-100/80 text-blue-950'
           }`}
         >
           {part.slice(1, -1)}
@@ -218,7 +218,7 @@ function renderTextSegment(segment: string, isDark: boolean, keyPrefix: string):
       nodes.push(
         <hr
           key={`${keyPrefix}-hr-${i}`}
-          className={`my-3 border-t ${isDark ? 'border-white/10' : 'border-zinc-200'}`}
+          className={`my-3 border-t ${isDark ? 'border-sky-400/15' : 'border-blue-100'}`}
         />
       );
       i++;
@@ -239,7 +239,7 @@ function renderTextSegment(segment: string, isDark: boolean, keyPrefix: string):
               : level === 2
               ? 'text-[15.5px]'
               : 'text-[14.5px]'
-          } ${isDark ? 'text-white' : 'text-zinc-950'}`}
+          } ${isDark ? 'text-white' : 'text-slate-950'}`}
         >
           {renderInlineFormatting(headingText, isDark)}
         </div>
@@ -258,8 +258,8 @@ function renderTextSegment(segment: string, isDark: boolean, keyPrefix: string):
       nodes.push(
         <blockquote
           key={`${keyPrefix}-q-${i}`}
-          className={`my-2 px-3.5 py-2 rounded-xl text-[14px] leading-relaxed ${
-            isDark ? 'bg-white/[0.04] text-zinc-300' : 'bg-zinc-100 text-zinc-700'
+          className={`my-2 px-3.5 py-2 rounded-xl text-[14px] leading-relaxed border ${
+            isDark ? 'bg-sky-500/8 border-sky-400/15 text-slate-200' : 'bg-blue-50 border-blue-100 text-slate-700'
           }`}
         >
           {renderInlineFormatting(quoteLines.join(' '), isDark)}
@@ -281,7 +281,7 @@ function renderTextSegment(segment: string, isDark: boolean, keyPrefix: string):
             <li key={idx} className="flex items-start gap-2.5">
               <span
                 className={`mt-[9px] w-1.5 h-1.5 rounded-full shrink-0 ${
-                  isDark ? 'bg-zinc-400' : 'bg-zinc-500'
+                  isDark ? 'bg-sky-400/80' : 'bg-blue-500'
                 }`}
               />
               <span className="flex-1">{renderInlineFormatting(item, isDark)}</span>
@@ -348,14 +348,14 @@ function renderTextSegment(segment: string, isDark: boolean, keyPrefix: string):
         <div
           key={`${keyPrefix}-tbl-${i}`}
           className={`my-3 rounded-xl border overflow-x-auto ${
-            isDark ? 'border-white/10 bg-[#171717]' : 'border-zinc-200 bg-white'
+            isDark ? 'border-sky-400/15 bg-[#081326]' : 'border-blue-100 bg-white'
           }`}
         >
           <table className="w-full text-left border-collapse text-[13px]">
             <thead>
               <tr
                 className={`border-b ${
-                  isDark ? 'bg-[#212121] border-white/10 text-zinc-100' : 'bg-zinc-50 border-zinc-200 text-zinc-900'
+                  isDark ? 'bg-[#0d1d3a] border-sky-400/15 text-slate-100' : 'bg-blue-50 border-blue-100 text-slate-900'
                 }`}
               >
                 {headers.map((h, hIdx) => (
@@ -365,17 +365,17 @@ function renderTextSegment(segment: string, isDark: boolean, keyPrefix: string):
                 ))}
               </tr>
             </thead>
-            <tbody className={`divide-y ${isDark ? 'divide-white/[0.06]' : 'divide-zinc-200'}`}>
+            <tbody className={`divide-y ${isDark ? 'divide-sky-400/10' : 'divide-blue-50'}`}>
               {rows.map((cells, rIdx) => (
                 <tr
                   key={rIdx}
-                  className={isDark ? 'hover:bg-white/[0.03]' : 'hover:bg-zinc-50/70'}
+                  className={isDark ? 'hover:bg-sky-400/5' : 'hover:bg-blue-50/60'}
                 >
                   {headers.map((_, cIdx) => (
                     <td
                       key={cIdx}
                       className={`px-3.5 py-2 align-top ${
-                        isDark ? 'text-zinc-300' : 'text-zinc-700'
+                        isDark ? 'text-slate-300' : 'text-slate-700'
                       }`}
                     >
                       {renderInlineFormatting(cells[cIdx] || '', isDark)}

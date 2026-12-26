@@ -3993,8 +3993,10 @@ test('Android Google Login opens external Chrome browser instead of in-app WebVi
     assert.ok(serverSrc.includes('fallback=direct'));
     assert.equal(serverSrc.includes('setTimeout(() => {\n        returnToJarvisApp'), false);
 
-    // 4d. MainActivity flushes pendingOAuthRedirectUrl on resume and detects disallowed_useragent in Direct OAuth
+    // 4d. MainActivity flushes pendingOAuthRedirectUrl on resume with ACK guard and detects disallowed_useragent in Direct OAuth
     assert.ok(mainActivitySrc.includes('pendingOAuthUrlOnResume'));
+    assert.ok(mainActivitySrc.includes('__JARVIS_OAUTH_ACK__'));
+    assert.ok(mainActivitySrc.includes('__JARVIS_PENDING_OAUTH_URL__'));
     assert.ok(mainActivitySrc.includes('disallowed_useragent'));
 
     // 4e. LoginScreen places Continue with Google in Chrome before Start JARVIS (Bina Website Link ke)

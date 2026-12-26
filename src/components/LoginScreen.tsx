@@ -183,8 +183,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
   return (
     <div
-      className={`fixed inset-0 z-[200] flex flex-col items-center justify-center p-4 sm:p-6 overflow-y-auto select-none transition-colors ${
-        isDark ? 'bg-[#0d0d0d] text-zinc-100' : 'bg-white text-zinc-900'
+      className={`fixed inset-0 z-[200] flex flex-col items-center justify-center p-4 sm:p-6 pt-[calc(env(safe-area-inset-top,0px)+1rem)] pb-[calc(env(safe-area-inset-bottom,0px)+1rem)] overflow-y-auto select-none transition-colors ${
+        isDark
+          ? 'bg-[radial-gradient(circle_at_50%_18%,#0b1d42_0%,#050d20_48%,#030712_100%)] text-slate-100'
+          : 'bg-[radial-gradient(circle_at_50%_15%,#e6f0ff_0%,#f4f7fc_55%,#eef2f9_100%)] text-slate-900'
       }`}
     >
       {/* Top-Right Theme Switch */}
@@ -194,10 +196,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           soundEffects.play('click');
           themeManager.toggleNightMode();
         }}
-        className={`fixed top-4 right-4 z-20 min-w-[44px] min-h-[44px] rounded-xl border flex items-center justify-center cursor-pointer transition-colors ${
+        className={`fixed top-[calc(env(safe-area-inset-top,0px)+1rem)] right-4 z-20 min-w-[44px] min-h-[44px] rounded-xl border flex items-center justify-center cursor-pointer transition-colors backdrop-blur-md ${
           isDark
-            ? 'bg-[#171717] border-white/10 text-zinc-300 hover:text-white'
-            : 'bg-zinc-100 border-zinc-200 text-zinc-700 hover:bg-zinc-200'
+            ? 'bg-[#09152c]/85 border-sky-400/20 text-sky-200 hover:bg-[#102347]'
+            : 'bg-white/90 border-blue-200 text-slate-700 hover:bg-blue-50'
         }`}
         title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
         aria-label="Toggle Theme"
@@ -207,24 +209,24 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
       {/* Main Sign-In Card */}
       <div
-        className={`w-full max-w-md rounded-3xl border overflow-hidden my-auto ${
+        className={`w-full max-w-md rounded-3xl border overflow-hidden my-auto backdrop-blur-xl ${
           isDark
-            ? 'bg-[#171717] border-white/10 text-zinc-100'
-            : 'bg-white border-zinc-200 text-zinc-900 shadow-lg'
+            ? 'liquid-modal-shell border-sky-400/18 text-slate-100 shadow-[0_24px_64px_rgba(2,6,23,0.72)]'
+            : 'bg-white/95 border-blue-100 text-slate-900 shadow-xl'
         }`}
       >
         <div
           className={`px-6 pt-8 pb-6 text-center border-b ${
-            isDark ? 'border-white/[0.08]' : 'border-zinc-200'
+            isDark ? 'border-sky-400/12' : 'border-blue-100'
           }`}
         >
           <div className="flex justify-center mb-3.5">
             <JarvisAvatar size="lg" />
           </div>
-          <h1 className="text-xl font-semibold tracking-tight">JARVIS</h1>
+          <h1 className="text-xl font-semibold tracking-[0.14em] uppercase">JARVIS</h1>
           <p
             className={`mt-1 text-xs ${
-              isDark ? 'text-zinc-400' : 'text-zinc-500'
+              isDark ? 'text-slate-400' : 'text-slate-500'
             }`}
           >
             Personal AI Voice Assistant · Secure Sign-In
@@ -246,8 +248,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
         <div className="px-6 pt-5">
           <div
-            className={`grid grid-cols-2 gap-1 rounded-xl p-1 ${
-              isDark ? 'bg-[#212121]' : 'bg-zinc-100'
+            className={`grid grid-cols-2 gap-1 rounded-xl p-1 border ${
+              isDark ? 'bg-[#071226] border-sky-400/12' : 'bg-blue-50 border-blue-100'
             }`}
           >
             <button
@@ -257,12 +259,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 setAuthTab('google');
                 setErrorMsg(null);
               }}
-              className={`min-h-[40px] flex items-center justify-center gap-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+              className={`min-h-[40px] flex items-center justify-center gap-2 rounded-lg text-xs font-medium transition-all cursor-pointer ${
                 authTab === 'google'
-                  ? 'bg-[#10a37f] text-white'
+                  ? 'liquid-send-btn text-white'
                   : isDark
-                  ? 'text-zinc-400 hover:text-zinc-200'
-                  : 'text-zinc-600 hover:text-zinc-900'
+                  ? 'text-slate-400 hover:text-sky-200'
+                  : 'text-slate-600 hover:text-blue-900'
               }`}
             >
               <Mail className="h-3.5 w-3.5" />
@@ -275,12 +277,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 setAuthTab('mobile');
                 setErrorMsg(null);
               }}
-              className={`min-h-[40px] flex items-center justify-center gap-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+              className={`min-h-[40px] flex items-center justify-center gap-2 rounded-lg text-xs font-medium transition-all cursor-pointer ${
                 authTab === 'mobile'
-                  ? 'bg-[#10a37f] text-white'
+                  ? 'liquid-send-btn text-white'
                   : isDark
-                  ? 'text-zinc-400 hover:text-zinc-200'
-                  : 'text-zinc-600 hover:text-zinc-900'
+                  ? 'text-slate-400 hover:text-sky-200'
+                  : 'text-slate-600 hover:text-blue-900'
               }`}
             >
               <Phone className="h-3.5 w-3.5" />
@@ -309,16 +311,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 <div
                   className={`p-3.5 rounded-2xl border space-y-2.5 ${
                     isDark
-                      ? 'bg-[#212121] border-white/10'
-                      : 'bg-zinc-50 border-zinc-200'
+                      ? 'bg-[#091630] border-sky-400/18'
+                      : 'bg-blue-50/70 border-blue-100'
                   }`}
                 >
                   <div className="flex items-center justify-between text-xs">
-                    <span className="font-medium flex items-center gap-1.5 text-emerald-500">
+                    <span className="font-medium flex items-center gap-1.5 text-cyan-400">
                       <ScanFace className="w-3.5 h-3.5" />
                       <span>Fast Unlock</span>
                     </span>
-                    <span className={`text-[11px] ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                    <span className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
                       Enrolled
                     </span>
                   </div>
@@ -326,7 +328,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     type="button"
                     onClick={handleBiometricUnlock}
                     disabled={loading}
-                    className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-[#10a37f] hover:bg-[#0e906f] text-white font-medium text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
+                    className="liquid-send-btn w-full min-h-[44px] py-2.5 px-4 rounded-xl text-white font-medium text-xs flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
                   >
                     <Fingerprint className="w-4 h-4" />
                     <span>
@@ -398,31 +400,31 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   onClick={handleDirectGoogleSignIn}
                   className={`w-full min-h-[42px] flex items-center justify-center gap-2 rounded-xl border text-xs font-medium cursor-pointer transition-colors ${
                     errorMsg
-                      ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/20'
+                      ? 'border-sky-400/50 bg-sky-500/15 text-sky-200 hover:bg-sky-500/22'
                       : isDark
-                      ? 'border-white/10 text-zinc-200 hover:bg-white/5'
-                      : 'border-zinc-200 text-zinc-700 hover:bg-zinc-100'
+                      ? 'border-sky-400/18 text-slate-200 hover:bg-sky-400/10'
+                      : 'border-blue-200 text-slate-700 hover:bg-blue-50'
                   }`}
                 >
-                  <Shield className="w-3.5 h-3.5 text-[#10a37f]" />
+                  <Shield className="w-3.5 h-3.5 text-sky-400" />
                   <span>Direct Google Login (No Server Required)</span>
                 </button>
               )}
 
               {isAndroidApk && !loading && (
                 <div className="pt-1 space-y-2">
-                  <div className="flex items-center gap-2 text-[10px] uppercase tracking-wider text-zinc-500">
-                    <div className={`h-px flex-1 ${isDark ? 'bg-white/10' : 'bg-zinc-200'}`} />
+                  <div className="flex items-center gap-2 text-[10px] uppercase tracking-wider text-slate-400">
+                    <div className={`h-px flex-1 ${isDark ? 'bg-sky-400/15' : 'bg-blue-200'}`} />
                     <span>ya offline / direct mode</span>
-                    <div className={`h-px flex-1 ${isDark ? 'bg-white/10' : 'bg-zinc-200'}`} />
+                    <div className={`h-px flex-1 ${isDark ? 'bg-sky-400/15' : 'bg-blue-200'}`} />
                   </div>
                   <button
                     type="button"
                     onClick={handleInstantLocalStart}
                     className={`w-full min-h-[42px] flex items-center justify-center gap-2 rounded-xl border font-medium py-2.5 px-4 text-xs transition-colors cursor-pointer ${
                       isDark
-                        ? 'border-emerald-500/30 bg-[#10a37f]/10 hover:bg-[#10a37f]/20 text-emerald-300'
-                        : 'border-emerald-600/30 bg-emerald-50 hover:bg-emerald-100 text-emerald-800'
+                        ? 'border-sky-400/32 bg-sky-500/12 hover:bg-sky-500/20 text-sky-200'
+                        : 'border-blue-300 bg-blue-50 hover:bg-blue-100 text-blue-800'
                     }`}
                   >
                     <Shield className="w-3.5 h-3.5 shrink-0" />
@@ -463,7 +465,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   setAuthTab('google');
                   setErrorMsg(null);
                 }}
-                className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-[#10a37f] hover:bg-[#0e906f] text-white font-medium py-2.5 px-4 text-xs transition-colors cursor-pointer"
+                className="liquid-send-btn w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl text-white font-medium py-2.5 px-4 text-xs transition-all cursor-pointer"
               >
                 <Mail className="w-4 h-4" />
                 <span>Use Google Sign-In</span>
@@ -474,7 +476,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           {isAndroidApk && (
             <div
               className={`rounded-xl border ${
-                isDark ? 'border-white/10 bg-[#212121]/70' : 'border-zinc-200 bg-zinc-50'
+                isDark ? 'border-sky-400/16 bg-[#08152d]/80' : 'border-blue-100 bg-blue-50/50'
               }`}
             >
               <button
@@ -488,11 +490,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   }
                 }}
                 className={`w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-medium cursor-pointer ${
-                  isDark ? 'text-zinc-300' : 'text-zinc-700'
+                  isDark ? 'text-slate-200' : 'text-slate-700'
                 }`}
               >
                 <span className="flex items-center gap-2">
-                  <Server className="w-3.5 h-3.5 text-[#10a37f]" />
+                  <Server className="w-3.5 h-3.5 text-sky-400" />
                   <span>Server URL Setup (APK Chrome Login)</span>
                 </span>
                 {showServerPanel ? (
@@ -503,7 +505,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </button>
 
               {showServerPanel && (
-                <div className="px-3.5 pb-3.5 pt-1 space-y-2.5 border-t border-white/10">
+                <div className={`px-3.5 pb-3.5 pt-2 space-y-2.5 border-t ${isDark ? 'border-sky-400/12' : 'border-blue-100'}`}>
                   <input
                     type="url"
                     value={serverUrlInput}
@@ -514,8 +516,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     placeholder={getDefaultRemoteApiOrigin()}
                     className={`w-full min-h-[38px] px-3 rounded-lg border text-xs outline-none ${
                       isDark
-                        ? 'bg-[#171717] border-white/10 text-zinc-100 placeholder-zinc-500'
-                        : 'bg-white border-zinc-300 text-zinc-900 placeholder-zinc-400'
+                        ? 'bg-[#050e20] border-sky-400/18 text-slate-100 placeholder-slate-500 focus:border-sky-400/50'
+                        : 'bg-white border-blue-200 text-slate-900 placeholder-slate-400'
                     }`}
                   />
                   {serverNotice && (
@@ -525,9 +527,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     <div
                       className={`text-[11px] flex items-start gap-1.5 leading-relaxed ${
                         serverStatus.ok
-                          ? 'text-emerald-400'
+                          ? 'text-cyan-400'
                           : !hasCustomApiOriginOverride() && (serverStatus.errorType === 'auth' || serverStatus.errorType === 'not_found')
-                          ? 'text-zinc-400'
+                          ? 'text-slate-400'
                           : 'text-rose-400'
                       }`}
                     >
@@ -548,7 +550,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       type="button"
                       onClick={handleSaveServerUrl}
                       disabled={probingServer}
-                      className="min-h-[34px] px-3 rounded-lg bg-[#10a37f] text-white text-xs font-medium cursor-pointer disabled:opacity-50"
+                      className="liquid-send-btn min-h-[34px] px-3 rounded-lg text-white text-xs font-medium cursor-pointer disabled:opacity-50"
                     >
                       {probingServer ? 'Checking...' : 'Save & Test'}
                     </button>
@@ -565,8 +567,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       disabled={probingServer}
                       className={`min-h-[34px] px-3 rounded-lg border text-xs font-medium cursor-pointer ${
                         isDark
-                          ? 'border-white/10 text-zinc-300 hover:bg-white/5'
-                          : 'border-zinc-300 text-zinc-700 hover:bg-zinc-100'
+                          ? 'border-sky-400/18 text-slate-300 hover:bg-sky-400/10'
+                          : 'border-blue-200 text-slate-700 hover:bg-blue-50'
                       }`}
                     >
                       Reset Default
@@ -579,10 +581,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
           <div
             className={`pt-3 border-t flex items-center justify-center gap-2 text-[11px] ${
-              isDark ? 'border-white/[0.08] text-zinc-400' : 'border-zinc-200 text-zinc-500'
+              isDark ? 'border-sky-400/12 text-slate-400' : 'border-blue-100 text-slate-500'
             }`}
           >
-            <Shield className="w-3.5 h-3.5 text-emerald-500" />
+            <Shield className="w-3.5 h-3.5 text-sky-400" />
             <span>Encrypted Session Persistence</span>
           </div>
         </div>

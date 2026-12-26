@@ -111,6 +111,8 @@ class VoiceManager {
   private sharedAudioElement: HTMLAudioElement | null = null;
   private webAudioCtx: AudioContext | null = null;
   private activeSourceNode: AudioBufferSourceNode | null = null;
+  private outputAnalyser: AnalyserNode | null = null;
+  private outputAnalyserData: Uint8Array<ArrayBuffer> | null = null;
   private isAudioUnlocked: boolean = false;
   private isSharedAudioElementUnlocked: boolean = false;
   private isUnlockingSharedAudio: boolean = false;
@@ -683,6 +685,29 @@ class VoiceManager {
     return () => {
       this.onSpeakingChangeCallbacks = this.onSpeakingChangeCallbacks.filter((c) => c !== cb);
     };
+  }
+
+  /**
+   * Returns real-time normalized Web Audio speech output amplitude (0..1) when active.
+   * Returns 0 cleanly when idle or playing via native Android MediaPlayer.
+   */
+  public getOutputAudioLevel(): number {
+    if (!this.isSpeakingState || !this.outputAnalyser || !this.outputAnalyserData) {
+      return 0;
+    }
+    try {
+      this.outputAnalyser.getByteTimeDomainData(this.outputAnalyserData);
+      let sumSq = 0;
+      const arr = this.outputAnalyserData;
+      for (let i = 0; i < arr.length; i++) {
+        const norm = (arr[i] - 128) / 128;
+        sumSq += norm * norm;
+      }
+      const rms = Math.sqrt(sumSq / arr.length);
+      return Math.max(0, Math.min(1, rms * 2.8));
+    } catch {
+      return 0;
+    }
   }
 
   public markNeuralTtsAvailable() {
@@ -1430,12 +1455,33 @@ class VoiceManager {
           gainNode.gain.setValueAtTime(targetVol * 0.85, now);
           gainNode.gain.linearRampToValueAtTime(targetVol, now + 0.004);
 
-          source.connect(gainNode);
-          gainNode.connect(this.webAudioCtx.destination);
+          let analyser: AnalyserNode | null = null;
+          try {
+            analyser = this.webAudioCtx.createAnalyser();
+            analyser.fftSize = 128;
+            analyser.smoothingTimeConstant = 0.65;
+            this.outputAnalyser = analyser;
+            this.outputAnalyserData = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
+            source.connect(gainNode);
+            gainNode.connect(analyser);
+            analyser.connect(this.webAudioCtx.destination);
+          } catch {
+            source.connect(gainNode);
+            gainNode.connect(this.webAudioCtx.destination);
+          }
 
           this.activeSourceNode = source;
 
           let webAudioSettled = false;
+          const cleanupAnalyser = () => {
+            if (this.outputAnalyser === analyser) {
+              this.outputAnalyser = null;
+              this.outputAnalyserData = null;
+            }
+            try {
+              analyser?.disconnect();
+            } catch {}
+          };
           const effectiveSpeed = Math.max(0.5, source.playbackRate.value || 1.0);
           const expectedDurationMs = Math.max(
             4000,
@@ -1448,6 +1494,7 @@ class VoiceManager {
             if (this.activeSourceNode === source) {
               this.activeSourceNode = null;
             }
+            cleanupAnalyser();
             try {
               source.stop();
               source.disconnect();
@@ -1464,6 +1511,7 @@ class VoiceManager {
             if (this.activeSourceNode === source) {
               this.activeSourceNode = null;
             }
+            cleanupAnalyser();
             try {
               source.disconnect();
               gainNode.disconnect();
@@ -1644,7 +1692,43 @@ class VoiceManager {
     if (typeof window === 'undefined') return false;
     if (reqId !== this.speakRequestId) return false;
 
-    const cached = await this.fetchNeuralAudio(naturalText, profile, 18500);
+    let cached: CachedTTSAudio | null = null;
+    if (
+      profile.id === 'cloned-user-voice' &&
+      profile.clonedData?.engineType === 'neural_clone_server' &&
+      profile.clonedData?.consentConfirmed &&
+      profile.clonedData?.cloneServerUrl
+    ) {
+      const { voiceCloneManager, detectSpeechLanguage } = await import('./VoiceCloneManager');
+      const langChoice =
+        !profile.clonedData.languagePreference || profile.clonedData.languagePreference === 'auto'
+          ? detectSpeechLanguage(naturalText)
+          : profile.clonedData.languagePreference;
+      const cloneRes = await voiceCloneManager.synthesizeWithCloneServer({
+        text: naturalText,
+        language: langChoice,
+        speed: rate || 1.0,
+      });
+      if (reqId !== this.speakRequestId) return false;
+      if (cloneRes.ok && cloneRes.audioBase64) {
+        cached = {
+          base64: cloneRes.audioBase64,
+          mimeType: cloneRes.mimeType || 'audio/wav',
+          isNeuralHuman: true,
+        };
+        if (this.lastEngineNotice) {
+          this.emitVoiceNotice('');
+        }
+      } else {
+        this.emitVoiceNotice(
+          `Clone server unavailable (${cloneRes.error || 'connection failed'}) — falling back to calibrated voice (NOT cloned timbre).`
+        );
+      }
+    }
+
+    if (!cached) {
+      cached = await this.fetchNeuralAudio(naturalText, profile, 18500);
+    }
     if (!cached || reqId !== this.speakRequestId) return false;
 
     // 0. Android APK Native MediaPlayer (immune to Chromium WebView AudioContext suspension after mic capture)

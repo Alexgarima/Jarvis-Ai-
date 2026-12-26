@@ -81,6 +81,7 @@ import {
   Search,
   Package,
   Heart,
+  WifiOff,
 } from 'lucide-react';
 
 export type SettingsTabType =
@@ -122,6 +123,8 @@ export interface SettingsModalActions {
   onOpenLiveCaptions?: () => void;
   onOpenSelfEvolution?: (tab?: 'features' | 'heal') => void;
   onOpenApkStudio?: () => void;
+  onOpenOfflineMode?: () => void;
+  onOpenVoiceStudio?: () => void;
 }
 
 interface SettingsModalProps {
@@ -459,17 +462,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const isNativeAndroid =
     typeof window !== 'undefined' && Boolean((window as any).JarvisAndroid);
 
-  // Styling tokens — matte ChatGPT surface
-  const bgSurface = isDark ? 'bg-[#111111]' : 'bg-white';
-  const bgGroup = isDark ? 'bg-[#1a1a1a]' : 'bg-zinc-50';
-  const borderSubtle = isDark ? 'border-white/[0.08]' : 'border-zinc-200';
-  const rowHover = isDark ? 'hover:bg-white/[0.05]' : 'hover:bg-zinc-100/80';
-  const textPrimary = isDark ? 'text-zinc-100' : 'text-zinc-900';
-  const textSecondary = isDark ? 'text-zinc-300' : 'text-zinc-700';
-  const textMuted = isDark ? 'text-zinc-400' : 'text-zinc-500';
+  // Styling tokens — midnight-navy glassmorphic surface
+  const bgSurface = isDark ? 'bg-[#060e20]/96 backdrop-blur-xl' : 'bg-white';
+  const bgGroup = isDark ? 'bg-[#0b1730]/85' : 'bg-blue-50/45';
+  const borderSubtle = isDark ? 'border-sky-400/14' : 'border-blue-100';
+  const rowHover = isDark ? 'hover:bg-sky-400/8' : 'hover:bg-blue-50/80';
+  const textPrimary = isDark ? 'text-slate-100' : 'text-slate-900';
+  const textSecondary = isDark ? 'text-slate-300' : 'text-slate-700';
+  const textMuted = isDark ? 'text-slate-400' : 'text-slate-500';
   const inputStyle = isDark
-    ? 'bg-[#222222] border-white/[0.1] text-zinc-100 placeholder-zinc-500 focus:border-[#10a37f]'
-    : 'bg-white border-zinc-300 text-zinc-900 placeholder-zinc-400 focus:border-[#10a37f]';
+    ? 'bg-[#0f1f40] border-sky-400/18 text-slate-100 placeholder-slate-500 focus:border-sky-400'
+    : 'bg-white border-blue-200 text-slate-900 placeholder-slate-400 focus:border-blue-500';
 
   // Voice Handlers
   const handleSelectVoice = (voiceId: string) => {
@@ -1068,8 +1071,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       aria-checked={checked}
       aria-label={ariaLabel}
       onClick={onToggle}
-      className={`w-11 h-6 rounded-full transition-colors relative p-0.5 cursor-pointer shrink-0 ${
-        checked ? 'bg-[#10a37f]' : isDark ? 'bg-zinc-700' : 'bg-zinc-300'
+      className={`w-11 h-6 rounded-full transition-all relative p-0.5 cursor-pointer shrink-0 ${
+        checked
+          ? 'bg-gradient-to-r from-blue-600 to-sky-500 shadow-[0_0_12px_rgba(56,189,248,0.35)]'
+          : isDark
+          ? 'bg-slate-700'
+          : 'bg-slate-300'
       }`}
     >
       <div
@@ -1091,26 +1098,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }[];
   }[] = [
     {
-      group: 'General',
+      group: 'Assistant & Voice',
       items: [
         {
-          id: 'personalization',
-          label: 'Personalization',
-          subtitle: 'Profile name, language & live research',
-          value: settings.userName || 'Mohit',
-          icon: User,
-        },
-        {
           id: 'voice',
-          label: 'Voice',
-          subtitle: 'Voice profile, speed, wake word & advanced',
+          label: 'Voice & Background Assistant',
+          subtitle: 'Jarvis / Friday, custom voice, wake word & background',
           value: currentVoice?.name?.split(' ')[0] || 'Jarvis',
           icon: Volume2,
         },
         {
+          id: 'personalization',
+          label: 'Voice & Language Preferences',
+          subtitle: 'Profile name, Hindi/Hinglish/English & live research',
+          value: settings.userName || 'Mohit',
+          icon: User,
+        },
+        {
           id: 'appearance',
-          label: 'Appearance',
-          subtitle: 'Theme mode, UI sounds & haptics',
+          label: 'App Appearance',
+          subtitle: 'Dark/light theme, UI sounds & haptics',
           value: themeMode === 'system' ? 'Auto' : themeMode === 'dark' ? 'Dark' : 'Light',
           icon: Sun,
         },
@@ -1127,26 +1134,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       ],
     },
     {
-      group: 'Intelligence & Apps',
+      group: 'Intelligence, AI & Connections',
       items: [
         {
+          id: 'connected_apps',
+          label: 'AI & Connection Settings',
+          subtitle: 'Server URL, Gmail, Android apps, Dialer & Music',
+          value: gmailConnected ? 'Gmail on' : undefined,
+          icon: Grid,
+        },
+        {
           id: 'memory',
-          label: 'Memory',
+          label: 'Personal Memory',
           subtitle: 'Saved preferences & personal context',
           value: memoryEnabled ? `${memories.length} saved` : 'Off',
           icon: Brain,
         },
         {
-          id: 'connected_apps',
-          label: 'Connected Apps',
-          subtitle: 'Android apps, Gmail, Dialer & Music',
-          value: gmailConnected ? 'Gmail on' : undefined,
-          icon: Grid,
-        },
-        {
           id: 'permissions',
           label: 'Permissions',
-          subtitle: 'Microphone, calls, SMS & Android access',
+          subtitle: 'Microphone, calls, SMS, overlay & Android access',
           value: `${grantedPermCount}/${permissionsList.length}`,
           icon: ShieldCheck,
         },
@@ -1173,8 +1180,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 animate-fade-in font-sans select-none ${
-        isDark ? 'bg-black/75' : 'bg-zinc-900/30'
+      className={`fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 animate-fade-in font-sans select-none backdrop-blur-sm ${
+        isDark ? 'bg-[#020612]/78' : 'bg-slate-900/30'
       }`}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -1184,9 +1191,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label={SECTION_TITLES[activeSection]}
-        className={`w-full sm:max-w-xl h-[94dvh] sm:h-auto sm:max-h-[86vh] rounded-t-3xl sm:rounded-2xl border flex flex-col overflow-hidden shadow-2xl ${bgSurface} ${borderSubtle} ${textPrimary}`}
+        className={`w-full sm:max-w-xl h-[94dvh] sm:h-auto sm:max-h-[86vh] rounded-t-3xl sm:rounded-2xl border flex flex-col overflow-hidden shadow-[0_24px_72px_rgba(2,6,23,0.75)] pb-[env(safe-area-inset-bottom,0px)] ${bgSurface} ${borderSubtle} ${textPrimary}`}
       >
-        {/* Minimal ChatGPT-style Header */}
+        {/* Minimal Glassmorphic Header */}
         <div
           className={`px-4 sm:px-5 h-14 border-b flex items-center justify-between gap-2 shrink-0 ${borderSubtle}`}
         >
@@ -1229,10 +1236,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="space-y-5">
               {directoryGroups.map((grp) => (
                 <div key={grp.group} className="space-y-1.5">
-                  <div className={`px-1 text-[11px] font-medium uppercase tracking-wider ${textMuted}`}>
+                  <div className={`px-1 text-[11px] font-medium uppercase tracking-wider ${isDark ? 'text-sky-300/75' : 'text-blue-700/75'}`}>
                     {grp.group}
                   </div>
-                  <div className={`rounded-2xl border divide-y overflow-hidden ${bgGroup} ${borderSubtle} ${isDark ? 'divide-white/[0.06]' : 'divide-zinc-200'}`}>
+                  <div className={`rounded-2xl border divide-y overflow-hidden ${bgGroup} ${borderSubtle} ${isDark ? 'divide-sky-400/10' : 'divide-blue-100'}`}>
                     {grp.items.map((item) => {
                       const Icon = item.icon;
                       return (
@@ -1313,7 +1320,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           }}
                           className={`min-h-[44px] px-3 rounded-xl border text-xs font-medium flex items-center justify-between cursor-pointer transition-colors ${
                             active
-                              ? 'bg-[#10a37f]/15 border-[#10a37f] text-[#10a37f]'
+                              ? 'bg-sky-500/15 border-sky-500 text-sky-400'
                               : `${borderSubtle} ${textSecondary} ${rowHover}`
                           }`}
                         >
@@ -1330,7 +1337,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className={`rounded-2xl border p-4 space-y-4 ${bgGroup} ${borderSubtle}`}>
                 <div>
                   <div className="flex items-center gap-2">
-                    <Heart className="w-4 h-4 text-[#10a37f]" />
+                    <Heart className="w-4 h-4 text-sky-400" />
                     <span className={`text-sm font-medium ${textPrimary}`}>
                       Companion Persona & Emotions
                     </span>
@@ -1367,19 +1374,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           onClick={() => handleSelectVoice(comp.voiceId)}
                           className={`p-3 rounded-xl border text-left cursor-pointer transition-colors ${
                             active
-                              ? 'bg-[#10a37f]/15 border-[#10a37f]'
+                              ? 'bg-sky-500/15 border-sky-500'
                               : `${borderSubtle} ${rowHover}`
                           }`}
                         >
                           <div className="flex items-center justify-between gap-1.5">
                             <span
                               className={`text-xs font-semibold ${
-                                active ? 'text-[#10a37f]' : textPrimary
+                                active ? 'text-sky-400' : textPrimary
                               }`}
                             >
                               {comp.title}
                             </span>
-                            {active && <Check className="w-3.5 h-3.5 text-[#10a37f] shrink-0" />}
+                            {active && <Check className="w-3.5 h-3.5 text-sky-400 shrink-0" />}
                           </div>
                           <p className={`text-[11px] mt-0.5 ${textMuted}`}>{comp.subtitle}</p>
                         </button>
@@ -1426,19 +1433,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               }}
                               className={`p-3 rounded-xl border text-left cursor-pointer transition-colors ${
                                 active
-                                  ? 'bg-[#10a37f]/15 border-[#10a37f]'
+                                  ? 'bg-sky-500/15 border-sky-500'
                                   : `${borderSubtle} ${rowHover}`
                               }`}
                             >
                               <div className="flex items-center justify-between gap-1.5">
                                 <span
                                   className={`text-xs font-semibold ${
-                                    active ? 'text-[#10a37f]' : textPrimary
+                                    active ? 'text-sky-400' : textPrimary
                                   }`}
                                 >
                                   {rel.title}
                                 </span>
-                                {active && <Check className="w-3.5 h-3.5 text-[#10a37f] shrink-0" />}
+                                {active && <Check className="w-3.5 h-3.5 text-sky-400 shrink-0" />}
                               </div>
                               <p className={`text-[11px] mt-0.5 ${textMuted}`}>{rel.subtitle}</p>
                             </button>
@@ -1452,7 +1459,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         <span className={`text-xs font-semibold ${textPrimary}`}>
                           Jarvis Style · Loyal Best Friend
                         </span>
-                        <span className="text-[11px] font-medium text-[#10a37f]">Non-Romantic</span>
+                        <span className="text-[11px] font-medium text-sky-400">Non-Romantic</span>
                       </div>
                       <p className={`text-[11px] mt-0.5 ${textMuted}`}>
                         Jarvis hamesha dosti aur smart assistant mode mein baat karta hai. Romantic baaton ke liye Friday chunein.
@@ -1462,7 +1469,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               </div>
 
-              <div className={`rounded-2xl border divide-y overflow-hidden ${bgGroup} ${borderSubtle} ${isDark ? 'divide-white/[0.06]' : 'divide-zinc-200'}`}>
+              <div className={`rounded-2xl border divide-y overflow-hidden ${bgGroup} ${borderSubtle} ${isDark ? 'divide-sky-400/10' : 'divide-zinc-200'}`}>
                 {actions?.onToggleAutoResearch && (
                   <div className="px-4 py-3.5 flex items-center justify-between gap-3">
                     <div className="flex items-start gap-3 min-w-0">
@@ -1555,7 +1562,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         }}
                         className={`min-h-[38px] px-2.5 rounded-xl border text-xs font-medium cursor-pointer transition-colors ${
                           isActive
-                            ? 'bg-[#10a37f]/15 border-[#10a37f] text-[#10a37f]'
+                            ? 'bg-sky-500/15 border-sky-500 text-sky-400'
                             : `${borderSubtle} ${textSecondary} ${rowHover}`
                         }`}
                       >
@@ -1576,7 +1583,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       soundEffects.play('click');
                       setShowAddVoice(!showAddVoice);
                     }}
-                    className="text-xs font-medium text-[#10a37f] hover:underline flex items-center gap-1 cursor-pointer"
+                    className="text-xs font-medium text-sky-400 hover:underline flex items-center gap-1 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>New custom</span>
@@ -1586,7 +1593,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {showAddVoice && (
                   <div
                     className={`p-3 rounded-xl border space-y-3 ${
-                      isDark ? 'bg-[#121212] border-white/[0.08]' : 'bg-white border-zinc-200'
+                      isDark ? 'bg-[#071126] border-sky-400/14' : 'bg-white border-blue-100'
                     }`}
                   >
                     <input
@@ -1609,7 +1616,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           step="0.05"
                           value={newVoicePitch}
                           onChange={(e) => setNewVoicePitch(parseFloat(e.target.value))}
-                          className="w-full accent-[#10a37f]"
+                          className="w-full accent-sky-400"
                         />
                       </div>
                       <div>
@@ -1624,7 +1631,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           step="0.05"
                           value={newVoiceRate}
                           onChange={(e) => setNewVoiceRate(parseFloat(e.target.value))}
-                          className="w-full accent-[#10a37f]"
+                          className="w-full accent-sky-400"
                         />
                       </div>
                     </div>
@@ -1639,7 +1646,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <button
                         type="button"
                         onClick={handleSaveCustomVoice}
-                        className="px-3.5 py-1.5 rounded-lg bg-[#10a37f] text-white text-xs font-medium cursor-pointer"
+                        className="px-3.5 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-medium cursor-pointer"
                       >
                         Save Voice
                       </button>
@@ -1689,8 +1696,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         key={voice.id}
                         className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${
                           isSelected
-                            ? 'border-[#10a37f] bg-[#10a37f]/10'
-                            : `${borderSubtle} ${isDark ? 'bg-[#151515]' : 'bg-white'}`
+                            ? 'border-sky-500 bg-sky-500/12'
+                            : `${borderSubtle} ${isDark ? 'bg-[#09152c]' : 'bg-white'}`
                         }`}
                       >
                         <button
@@ -1702,9 +1709,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             <span className={`text-sm font-medium truncate ${textPrimary}`}>
                               {voice.name}
                             </span>
-                            {isSelected && <Check className="w-4 h-4 text-[#10a37f] shrink-0" />}
+                            {isSelected && <Check className="w-4 h-4 text-sky-400 shrink-0" />}
                             {isPreviewing && (
-                              <span className="text-[11px] font-medium text-[#10a37f]">
+                              <span className="text-[11px] font-medium text-sky-400">
                                 Playing...
                               </span>
                             )}
@@ -1718,7 +1725,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             type="button"
                             onClick={() => handlePreviewVoice(voice)}
                             className={`w-9 h-9 rounded-lg flex items-center justify-center cursor-pointer ${rowHover} ${
-                              isPreviewing ? 'text-[#10a37f] bg-[#10a37f]/15' : textSecondary
+                              isPreviewing ? 'text-sky-400 bg-sky-500/15' : textSecondary
                             }`}
                             aria-label={`Preview ${voice.name}`}
                           >
@@ -1751,7 +1758,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       soundEffects.play('click');
                       void voiceManager.previewCurrentSettings(settings.userName);
                     }}
-                    className="min-h-[32px] px-2.5 rounded-lg bg-[#10a37f]/15 hover:bg-[#10a37f]/25 text-[#10a37f] text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[32px] px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-400 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <Play className="w-3.5 h-3.5" />
                     <span>Preview</span>
@@ -1783,7 +1790,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           }}
                           className={`min-h-[34px] px-2 rounded-xl border text-xs font-medium cursor-pointer transition-colors ${
                             active
-                              ? 'bg-[#10a37f]/15 border-[#10a37f] text-[#10a37f]'
+                              ? 'bg-sky-500/15 border-sky-500 text-sky-400'
                               : `${borderSubtle} ${textSecondary} ${rowHover}`
                           }`}
                         >
@@ -1813,7 +1820,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         voiceManager.updateVoiceParameters({ rate: val });
                         onUpdateSettings({ ...settings, voiceSpeed: val });
                       }}
-                      className="w-full accent-[#10a37f]"
+                      className="w-full accent-sky-400"
                     />
                   </div>
                   <div>
@@ -1834,7 +1841,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         voiceManager.updateVoiceParameters({ pitch: val });
                         onUpdateSettings({ ...settings, voicePitch: val });
                       }}
-                      className="w-full accent-[#10a37f]"
+                      className="w-full accent-sky-400"
                     />
                   </div>
                   <div>
@@ -1855,7 +1862,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         voiceManager.updateVoiceParameters({ volume: val });
                         onUpdateSettings({ ...settings, voiceVolume: val });
                       }}
-                      className="w-full accent-[#10a37f]"
+                      className="w-full accent-sky-400"
                     />
                   </div>
                 </div>
@@ -1872,7 +1879,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <span
                         className={`text-[11px] font-medium px-2 py-0.5 rounded-full border ${
                           settings.backgroundLiveListeningEnabled !== false
-                            ? 'bg-[#10a37f]/12 border-[#10a37f]/35 text-[#10a37f]'
+                            ? 'bg-blue-600/12 border-sky-500/35 text-sky-400'
                             : `${borderSubtle} ${textMuted}`
                         }`}
                       >
@@ -1911,7 +1918,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <span
                         className={`text-[11px] font-medium px-2 py-0.5 rounded-full border ${
                           settings.floatingOrbEnabled !== false
-                            ? 'bg-[#10a37f]/12 border-[#10a37f]/35 text-[#10a37f]'
+                            ? 'bg-blue-600/12 border-sky-500/35 text-sky-400'
                             : `${borderSubtle} ${textMuted}`
                         }`}
                       >
@@ -1947,7 +1954,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       }}
                       className={`min-h-[34px] px-3 rounded-xl border text-xs font-medium cursor-pointer flex items-center gap-1.5 ${
                         overlayGranted
-                          ? 'border-[#10a37f]/40 bg-[#10a37f]/10 text-[#10a37f]'
+                          ? 'border-sky-400/40 bg-sky-500/12 text-sky-400'
                           : `${borderSubtle} ${rowHover} ${textPrimary}`
                       }`}
                     >
@@ -2007,7 +2014,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         }}
                         className={`min-h-[36px] px-3 rounded-xl border text-xs font-medium cursor-pointer transition-colors ${
                           active
-                            ? 'bg-[#10a37f]/15 border-[#10a37f] text-[#10a37f]'
+                            ? 'bg-sky-500/15 border-sky-500 text-sky-400'
                             : `${borderSubtle} ${textSecondary} ${rowHover}`
                         }`}
                       >
@@ -2028,7 +2035,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         }}
                         className={`min-h-[34px] px-3 rounded-xl border text-xs font-medium cursor-pointer flex items-center gap-1.5 ${
                           batteryUnrestricted
-                            ? 'border-[#10a37f]/40 bg-[#10a37f]/10 text-[#10a37f]'
+                            ? 'border-sky-400/40 bg-sky-500/12 text-sky-400'
                             : `${borderSubtle} ${rowHover} ${textPrimary}`
                         }`}
                       >
@@ -2052,7 +2059,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       </span>
                       <span
                         className={`text-[11px] font-medium ${
-                          isNativeAndroid && isDefaultAssistant ? 'text-[#10a37f]' : textMuted
+                          isNativeAndroid && isDefaultAssistant ? 'text-sky-400' : textMuted
                         }`}
                       >
                         {!isNativeAndroid
@@ -2079,7 +2086,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           (window as any).JarvisAndroid?.openDefaultAssistantSettings?.();
                         } catch {}
                       }}
-                      className="min-h-[36px] shrink-0 px-3 rounded-xl bg-[#10a37f] text-white text-xs font-medium cursor-pointer flex items-center gap-1.5"
+                      className="min-h-[36px] shrink-0 px-3 rounded-xl bg-blue-600 text-white text-xs font-medium cursor-pointer flex items-center gap-1.5"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
                       <span>{isDefaultAssistant ? 'Change in Settings' : 'Set as Default'}</span>
@@ -2149,7 +2156,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             type="button"
                             onClick={handleStartVoiceRecording}
                             disabled={isAnalyzing}
-                            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#10a37f] hover:bg-[#0e906f] text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                           >
                             <Mic className="w-3.5 h-3.5" />
                             <span>{isAnalyzing ? 'Analyzing...' : 'Record Sample'}</span>
@@ -2182,7 +2189,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       {settings.clonedVoice && (
                         <div
                           className={`p-3 rounded-xl border space-y-3 ${
-                            isDark ? 'bg-[#121212] border-white/[0.08]' : 'bg-white border-zinc-200'
+                            isDark ? 'bg-[#071126] border-sky-400/14' : 'bg-white border-blue-100'
                           }`}
                         >
                           <div className="flex flex-wrap items-center gap-2">
@@ -2199,7 +2206,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               type="button"
                               onClick={handleTestClonedVoice}
                               disabled={isTestingClonedVoice}
-                              className="px-3 py-1.5 rounded-lg bg-[#10a37f]/15 text-[#10a37f] text-xs font-medium cursor-pointer"
+                              className="px-3 py-1.5 rounded-lg bg-sky-500/15 text-sky-400 text-xs font-medium cursor-pointer"
                             >
                               {isTestingClonedVoice ? 'Speaking...' : 'Test Cloned Voice'}
                             </button>
@@ -2227,7 +2234,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 step="0.02"
                                 value={settings.clonedVoice.calibratedPitch}
                                 onChange={(e) => handleUpdatePitchTweak(parseFloat(e.target.value))}
-                                className="w-full accent-[#10a37f]"
+                                className="w-full accent-sky-400"
                               />
                             </div>
                             <div>
@@ -2244,7 +2251,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 step="0.02"
                                 value={settings.clonedVoice.calibratedRate}
                                 onChange={(e) => handleUpdateRateTweak(parseFloat(e.target.value))}
-                                className="w-full accent-[#10a37f]"
+                                className="w-full accent-sky-400"
                               />
                             </div>
                           </div>
@@ -2303,7 +2310,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 type="button"
                                 onClick={handleTestLiveVoiceMatch}
                                 disabled={isTestingVoiceMatchLive}
-                                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#10a37f]/15 text-[#10a37f] text-xs font-medium cursor-pointer"
+                                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-sky-500/15 text-sky-400 text-xs font-medium cursor-pointer"
                               >
                                 {isTestingVoiceMatchLive ? 'Listening (3.5s)...' : 'Test Match'}
                               </button>
@@ -2333,7 +2340,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               <button
                                 type="button"
                                 onClick={handleStartPassRecording}
-                                className="px-3 py-1.5 rounded-lg bg-[#10a37f] text-white text-xs cursor-pointer"
+                                className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs cursor-pointer"
                               >
                                 Record Pass {trainingPass}
                               </button>
@@ -2398,6 +2405,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
                   </div>
                 )}
+
+                {/* Custom Voice Studio (Consent-gated Recording, Clone Server & Engine Specs) */}
+                {actions?.onOpenVoiceStudio && (
+                  <button
+                    type="button"
+                    onClick={() => launchSecondary(actions.onOpenVoiceStudio)}
+                    className={`w-full min-h-[58px] px-4 py-3 flex items-center justify-between gap-3 text-left cursor-pointer border-t ${borderSubtle} ${rowHover}`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <Mic className="w-[18px] h-[18px] text-cyan-400 shrink-0" />
+                      <div className="min-w-0">
+                        <div className={`text-sm font-medium ${textPrimary}`}>
+                          Open Custom Voice Studio
+                        </div>
+                        <div className={`text-xs truncate ${textMuted}`}>
+                          Record voice, consent gate, clone server &amp; Hindi/Hinglish/English specs
+                        </div>
+                      </div>
+                    </div>
+                    <ChevronRight className={`w-4 h-4 shrink-0 ${textMuted}`} />
+                  </button>
+                )}
               </div>
             </div>
           )}
@@ -2426,7 +2455,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         }}
                         className={`min-h-[52px] rounded-xl border flex flex-col items-center justify-center gap-1 text-xs font-medium cursor-pointer transition-colors ${
                           active
-                            ? 'bg-[#10a37f]/15 border-[#10a37f] text-[#10a37f]'
+                            ? 'bg-sky-500/15 border-sky-500 text-sky-400'
                             : `${borderSubtle} ${textSecondary} ${rowHover}`
                         }`}
                       >
@@ -2440,7 +2469,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               <div
                 className={`rounded-2xl border divide-y overflow-hidden ${bgGroup} ${borderSubtle} ${
-                  isDark ? 'divide-white/[0.06]' : 'divide-zinc-200'
+                  isDark ? 'divide-sky-400/10' : 'divide-zinc-200'
                 }`}
               >
                 <div className="px-4 py-3.5 flex items-center justify-between gap-3">
@@ -2543,7 +2572,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         );
                         setNewReminderTitle('');
                       }}
-                      className="min-h-[38px] px-4 rounded-xl bg-[#10a37f] text-white text-xs font-medium cursor-pointer shrink-0"
+                      className="min-h-[38px] px-4 rounded-xl bg-blue-600 text-white text-xs font-medium cursor-pointer shrink-0"
                     >
                       Set
                     </button>
@@ -2643,7 +2672,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         setPriceCheckNotice(res.message);
                         setIsCheckingPrices(false);
                       }}
-                      className="min-h-[34px] px-3 rounded-xl bg-[#10a37f]/15 hover:bg-[#10a37f]/25 text-[#10a37f] text-xs font-medium cursor-pointer disabled:opacity-50 shrink-0"
+                      className="min-h-[34px] px-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-400 text-xs font-medium cursor-pointer disabled:opacity-50 shrink-0"
                     >
                       {isCheckingPrices ? 'Checking...' : 'Check All'}
                     </button>
@@ -2651,7 +2680,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
 
                 {priceCheckNotice && (
-                  <div className="p-2.5 rounded-xl bg-[#10a37f]/10 border border-[#10a37f]/30 text-[#10a37f] text-xs flex items-center justify-between gap-2">
+                  <div className="p-2.5 rounded-xl bg-sky-500/12 border border-sky-400/30 text-sky-400 text-xs flex items-center justify-between gap-2">
                     <span>{priceCheckNotice}</span>
                     <button
                       type="button"
@@ -2693,7 +2722,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         setNewWatchProduct('');
                         setNewWatchPrice('');
                       }}
-                      className="min-h-[38px] px-4 rounded-xl bg-[#10a37f] text-white text-xs font-medium cursor-pointer shrink-0"
+                      className="min-h-[38px] px-4 rounded-xl bg-blue-600 text-white text-xs font-medium cursor-pointer shrink-0"
                     >
                       Watch
                     </button>
@@ -2719,10 +2748,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             <span
                               className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${
                                 pw.status === 'target-reached'
-                                  ? 'bg-[#10a37f]/15 text-[#10a37f]'
+                                  ? 'bg-sky-500/15 text-sky-400'
                                   : isDark
-                                  ? 'bg-white/[0.06] text-zinc-300'
-                                  : 'bg-zinc-200 text-zinc-700'
+                                  ? 'bg-sky-400/10 text-slate-300'
+                                  : 'bg-blue-100 text-slate-700'
                               }`}
                             >
                               {pw.status === 'target-reached' ? 'Target Reached' : 'Watching'}
@@ -2793,7 +2822,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             soundEffects.play('click');
                             whatsAppNotificationManager.openNotificationAccessSettings();
                           }}
-                          className="px-2.5 py-1.5 rounded-xl bg-[#10a37f] text-white text-xs font-medium cursor-pointer"
+                          className="px-2.5 py-1.5 rounded-xl bg-blue-600 text-white text-xs font-medium cursor-pointer"
                         >
                           Enable Access
                         </button>
@@ -2828,7 +2857,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               {notif.appName} · {notif.senderName}
                             </span>
                             {notif.unread && (
-                              <span className="w-2 h-2 rounded-full bg-[#10a37f] shrink-0" />
+                              <span className="w-2 h-2 rounded-full bg-blue-600 shrink-0" />
                             )}
                           </div>
                           <p className={`text-[11px] truncate mt-0.5 ${textMuted}`}>
@@ -2911,7 +2940,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       personalMemoryManager.saveMemory(clean, 'personal', true, 'manual');
                       setNewMemoryText('');
                     }}
-                    className="min-h-[38px] px-4 rounded-xl bg-[#10a37f] text-white text-xs font-medium cursor-pointer shrink-0"
+                    className="min-h-[38px] px-4 rounded-xl bg-blue-600 text-white text-xs font-medium cursor-pointer shrink-0"
                   >
                     Save
                   </button>
@@ -2974,7 +3003,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
 
                 {memoryBackupNotice && (
-                  <p className="text-xs text-[#10a37f]">{memoryBackupNotice}</p>
+                  <p className="text-xs text-sky-400">{memoryBackupNotice}</p>
                 )}
 
                 {memories.length > 2 && (
@@ -3037,7 +3066,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="space-y-4">
               <div
                 className={`rounded-2xl border divide-y overflow-hidden ${bgGroup} ${borderSubtle} ${
-                  isDark ? 'divide-white/[0.06]' : 'divide-zinc-200'
+                  isDark ? 'divide-sky-400/10' : 'divide-zinc-200'
                 }`}
               >
                 {/* Gmail OAuth */}
@@ -3058,7 +3087,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     className={`min-h-[36px] px-3.5 rounded-xl border text-xs font-medium cursor-pointer shrink-0 ${
                       gmailConnected
                         ? 'border-rose-500/40 text-rose-400 hover:bg-rose-500/10'
-                        : 'bg-[#10a37f] border-[#10a37f] text-white'
+                        : 'bg-blue-600 border-sky-500 text-white'
                     }`}
                   >
                     {gmailLoading ? 'Wait...' : gmailConnected ? 'Disconnect' : 'Connect'}
@@ -3080,6 +3109,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         </div>
                         <div className={`text-xs truncate ${textMuted}`}>
                           Inspect launchable packages & deep-link capabilities
+                        </div>
+                      </div>
+                    </div>
+                    <ChevronRight className={`w-4 h-4 shrink-0 ${textMuted}`} />
+                  </button>
+                )}
+
+                {/* Offline AI & Local Model Manager */}
+                {actions?.onOpenOfflineMode && (
+                  <button
+                    type="button"
+                    onClick={() => launchSecondary(actions.onOpenOfflineMode)}
+                    className={`w-full min-h-[54px] px-4 py-3 flex items-center justify-between gap-3 text-left cursor-pointer ${rowHover}`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <WifiOff className="w-[18px] h-[18px] text-cyan-400 shrink-0" />
+                      <div className="min-w-0">
+                        <div className={`text-sm font-medium ${textPrimary}`}>
+                          Offline AI &amp; Local Model Manager
+                        </div>
+                        <div className={`text-xs truncate ${textMuted}`}>
+                          Online/Auto/Offline mode, local models, llama-server &amp; private notes
                         </div>
                       </div>
                     </div>
@@ -3118,13 +3169,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <span
                     className={`px-2.5 py-1 rounded-full text-[11px] font-medium shrink-0 ${
                       serverProbe?.ok && serverProbe.aiConfigured !== false
-                        ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                        ? 'bg-sky-500/15 text-cyan-400 border border-sky-400/30'
                         : serverProbe &&
                           !serverProbe.ok &&
                           isNativeWebViewContext() &&
                           !hasCustomApiOriginOverride() &&
                           (serverProbe.errorType === 'auth' || serverProbe.errorType === 'not_found')
-                        ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                        ? 'bg-sky-500/15 text-cyan-400 border border-sky-400/30'
                         : serverProbe?.errorType === 'auth'
                         ? 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
                         : 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
@@ -3204,7 +3255,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         voiceManager.resetNeuralTtsState();
                         void runServerHealthProbe(cleaned);
                       }}
-                      className="min-h-[36px] px-3.5 rounded-xl bg-[#10a37f] text-white text-xs font-medium cursor-pointer"
+                      className="min-h-[36px] px-3.5 rounded-xl bg-blue-600 text-white text-xs font-medium cursor-pointer"
                     >
                       Save & Test
                     </button>
@@ -3269,7 +3320,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           });
                           void voiceManager.speak('Phone Voice Backup ON ho gaya hai.');
                         }}
-                        className="shrink-0 min-h-[34px] px-3 rounded-lg bg-[#10a37f] text-white text-xs font-medium cursor-pointer"
+                        className="shrink-0 min-h-[34px] px-3 rounded-lg bg-blue-600 text-white text-xs font-medium cursor-pointer"
                       >
                         Enable Phone Voice
                       </button>
@@ -3287,7 +3338,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               <div
                 className={`rounded-2xl border divide-y overflow-hidden ${bgGroup} ${borderSubtle} ${
-                  isDark ? 'divide-white/[0.06]' : 'divide-zinc-200'
+                  isDark ? 'divide-sky-400/10' : 'divide-zinc-200'
                 }`}
               >
                 {[
@@ -3395,7 +3446,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <button
                     type="button"
                     onClick={handleGrantSafeDefaults}
-                    className="min-h-[36px] px-3.5 rounded-xl bg-[#10a37f] text-white text-xs font-medium cursor-pointer"
+                    className="min-h-[36px] px-3.5 rounded-xl bg-blue-600 text-white text-xs font-medium cursor-pointer"
                   >
                     Allow Safe Defaults
                   </button>
@@ -3404,7 +3455,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               <div
                 className={`rounded-2xl border divide-y overflow-hidden ${bgGroup} ${borderSubtle} ${
-                  isDark ? 'divide-white/[0.06]' : 'divide-zinc-200'
+                  isDark ? 'divide-sky-400/10' : 'divide-zinc-200'
                 }`}
               >
                 {permissionsList.map((perm) => (
@@ -3417,7 +3468,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         <span className={`text-sm font-medium ${textPrimary}`}>{perm.title}</span>
                         <span
                           className={`text-[11px] font-medium ${
-                            perm.granted ? 'text-[#10a37f]' : textMuted
+                            perm.granted ? 'text-sky-400' : textMuted
                           }`}
                         >
                           {perm.granted ? 'Granted' : 'Off'}
@@ -3448,7 +3499,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       </span>
                       <span
                         className={`text-[11px] font-medium ${
-                          isNativeAndroid && isDefaultAssistant ? 'text-[#10a37f]' : textMuted
+                          isNativeAndroid && isDefaultAssistant ? 'text-sky-400' : textMuted
                         }`}
                       >
                         {!isNativeAndroid
@@ -3475,7 +3526,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           (window as any).JarvisAndroid?.openDefaultAssistantSettings?.();
                         } catch {}
                       }}
-                      className="min-h-[36px] shrink-0 px-3 rounded-xl bg-[#10a37f] text-white text-xs font-medium cursor-pointer flex items-center gap-1.5"
+                      className="min-h-[36px] shrink-0 px-3 rounded-xl bg-blue-600 text-white text-xs font-medium cursor-pointer flex items-center gap-1.5"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
                       <span>{isDefaultAssistant ? 'Manage' : 'Set as Default Assistant'}</span>
@@ -3497,7 +3548,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         </span>
                         <span
                           className={`text-[11px] font-medium ${
-                            batteryUnrestricted ? 'text-[#10a37f]' : textMuted
+                            batteryUnrestricted ? 'text-sky-400' : textMuted
                           }`}
                         >
                           {batteryUnrestricted ? 'Unrestricted' : 'Optimized'}
@@ -3513,7 +3564,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         soundEffects.play('click');
                         permissionManager.requestBatteryOptimizationExemption();
                       }}
-                      className="min-h-[36px] shrink-0 px-3 rounded-xl bg-[#10a37f] text-white text-xs font-medium cursor-pointer"
+                      className="min-h-[36px] shrink-0 px-3 rounded-xl bg-blue-600 text-white text-xs font-medium cursor-pointer"
                     >
                       {batteryUnrestricted ? 'Manage' : 'Allow'}
                     </button>
@@ -3534,7 +3585,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           !isNativeAndroid
                             ? textMuted
                             : permissionsList.find((p) => p.key === 'call_assistant')?.granted
-                            ? 'text-[#10a37f]'
+                            ? 'text-sky-400'
                             : 'text-amber-400'
                         }`}
                       >
@@ -3555,7 +3606,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <button
                       type="button"
                       onClick={() => launchSecondary(actions.onOpenCallAssistant)}
-                      className="min-h-[36px] px-3 rounded-xl bg-[#10a37f] text-white text-xs font-medium cursor-pointer"
+                      className="min-h-[36px] px-3 rounded-xl bg-blue-600 text-white text-xs font-medium cursor-pointer"
                     >
                       Open Call Assistant
                     </button>
@@ -3652,7 +3703,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {activeSection === 'privacy' && (
             <div className="space-y-4">
               {privacyNotice && (
-                <div className="p-3 rounded-xl bg-[#10a37f]/10 border border-[#10a37f]/30 text-[#10a37f] text-xs flex items-center justify-between">
+                <div className="p-3 rounded-xl bg-sky-500/12 border border-sky-400/30 text-sky-400 text-xs flex items-center justify-between">
                   <span>{privacyNotice}</span>
                   <button
                     type="button"
@@ -3666,7 +3717,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               <div
                 className={`rounded-2xl border divide-y overflow-hidden ${bgGroup} ${borderSubtle} ${
-                  isDark ? 'divide-white/[0.06]' : 'divide-zinc-200'
+                  isDark ? 'divide-sky-400/10' : 'divide-zinc-200'
                 }`}
               >
                 <div className="px-4 py-3.5 flex items-center justify-between gap-3">
@@ -3752,7 +3803,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {/* Destructive Controls */}
               <div
                 className={`rounded-2xl border divide-y overflow-hidden ${bgGroup} ${borderSubtle} ${
-                  isDark ? 'divide-white/[0.06]' : 'divide-zinc-200'
+                  isDark ? 'divide-sky-400/10' : 'divide-zinc-200'
                 }`}
               >
                 {actions?.onClearChatHistory && (
@@ -3866,7 +3917,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             setConfirmResetSettings(false);
                             setPrivacyNotice('Preferences reset to defaults.');
                           }}
-                          className="min-h-[36px] px-3 rounded-xl bg-[#10a37f] text-white text-xs font-medium cursor-pointer"
+                          className="min-h-[36px] px-3 rounded-xl bg-blue-600 text-white text-xs font-medium cursor-pointer"
                         >
                           Confirm
                         </button>
@@ -3911,7 +3962,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {showDeveloperTools && (
                   <div
                     className={`border-t divide-y ${borderSubtle} ${
-                      isDark ? 'divide-white/[0.06]' : 'divide-zinc-200'
+                      isDark ? 'divide-sky-400/10' : 'divide-zinc-200'
                     }`}
                   >
                     {[
@@ -4005,7 +4056,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                 <div className={`rounded-2xl border p-4 space-y-2 ${bgGroup} ${borderSubtle}`}>
-                  <div className="font-medium text-[#10a37f]">Works Offline</div>
+                  <div className="font-medium text-sky-400">Works Offline</div>
                   <ul className={`space-y-1.5 list-disc list-inside ${textMuted}`}>
                     <li>Launching installed Android apps</li>
                     <li>Local memories & device reminders</li>
@@ -4026,7 +4077,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               <div
                 className={`rounded-2xl border divide-y overflow-hidden ${bgGroup} ${borderSubtle} ${
-                  isDark ? 'divide-white/[0.06]' : 'divide-zinc-200'
+                  isDark ? 'divide-sky-400/10' : 'divide-zinc-200'
                 }`}
               >
                 <div className="px-4 py-3 flex items-center justify-between gap-2">
@@ -4047,7 +4098,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       className={`min-h-[34px] px-2.5 rounded-lg border text-xs flex items-center gap-1 cursor-pointer ${borderSubtle} ${textSecondary}`}
                     >
                       {copiedContact === 'email' ? (
-                        <Check className="w-3.5 h-3.5 text-[#10a37f]" />
+                        <Check className="w-3.5 h-3.5 text-sky-400" />
                       ) : (
                         <Copy className="w-3.5 h-3.5" />
                       )}
@@ -4057,7 +4108,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       href={`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(
                         'JARVIS Support'
                       )}`}
-                      className="min-h-[34px] px-3 rounded-lg bg-[#10a37f] text-white text-xs font-medium flex items-center gap-1"
+                      className="min-h-[34px] px-3 rounded-lg bg-blue-600 text-white text-xs font-medium flex items-center gap-1"
                     >
                       <Send className="w-3 h-3" />
                       <span>Email</span>
@@ -4081,7 +4132,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       className={`min-h-[34px] px-2.5 rounded-lg border text-xs flex items-center gap-1 cursor-pointer ${borderSubtle} ${textSecondary}`}
                     >
                       {copiedContact === 'phone' ? (
-                        <Check className="w-3.5 h-3.5 text-[#10a37f]" />
+                        <Check className="w-3.5 h-3.5 text-sky-400" />
                       ) : (
                         <Copy className="w-3.5 h-3.5" />
                       )}
@@ -4091,7 +4142,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       href={`https://wa.me/91${SUPPORT_WHATSAPP}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="min-h-[34px] px-3 rounded-lg bg-[#10a37f] text-white text-xs font-medium flex items-center gap-1"
+                      className="min-h-[34px] px-3 rounded-lg bg-blue-600 text-white text-xs font-medium flex items-center gap-1"
                     >
                       <MessageSquare className="w-3 h-3" />
                       <span>Chat</span>

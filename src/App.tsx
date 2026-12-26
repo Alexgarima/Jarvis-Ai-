@@ -12,6 +12,7 @@ import {
   ScanText,
   Square,
   Terminal,
+  Volume2,
   Wand2,
   WifiOff,
   X,
@@ -51,6 +52,7 @@ import { terminalManager } from './modules/TerminalManager';
 import { audioFocusManager } from './modules/AudioFocusManager';
 import { incomingCallAssistantManager } from './modules/IncomingCallAssistantManager';
 import { liveVoiceSessionManager } from './modules/LiveVoiceSessionManager';
+import { offlineAIManager, OfflineModeSnapshot } from './modules/OfflineAIManager';
 import {
   hasCustomApiOriginOverride,
   isNativeWebViewContext,
@@ -61,6 +63,7 @@ import { ProcessedImage, processImageFile } from './utils/imageUtils';
 import { resolveFullSpokenText } from './utils/speechText';
 
 import { AccountModal } from './components/AccountModal';
+import { AIOrb } from './components/AIOrb';
 import { JarvisAvatar } from './components/AIFaceHero';
 import { AutomationBuilderModal } from './components/AutomationBuilderModal';
 import { CallHUDModal } from './components/CallHUDModal';
@@ -86,6 +89,8 @@ import { LockScreenStandbyHUD } from './components/LockScreenStandbyHUD';
 import { LoginScreen } from './components/LoginScreen';
 import { MissionControlDashboard } from './components/MissionControlDashboard';
 import { OfflineMusicPlayerModal } from './components/OfflineMusicPlayerModal';
+import { OfflineModeModal } from './components/OfflineModeModal';
+import { CustomVoiceStudioModal } from './components/CustomVoiceStudioModal';
 import {
   PermissionPromptModal,
   PermissionRequestConfig,
@@ -320,8 +325,13 @@ export default function App() {
   const [streamingMsgId, setStreamingMsgId] = useState<string | null>(null);
   const [isChatSearchOpen, setIsChatSearchOpen] = useState<boolean>(false);
   const [isAttachMenuOpen, setIsAttachMenuOpen] = useState<boolean>(false);
-  const [isOnline, setIsOnline] = useState<boolean>(() =>
-    typeof navigator !== 'undefined' ? navigator.onLine !== false : true
+  const [offlineSnap, setOfflineSnap] = useState<OfflineModeSnapshot>(() =>
+    offlineAIManager.getSnapshot()
+  );
+  const [isOfflineModeOpen, setIsOfflineModeOpen] = useState<boolean>(false);
+  const [isVoiceStudioOpen, setIsVoiceStudioOpen] = useState<boolean>(false);
+  const [isOnline, setIsOnline] = useState<boolean>(
+    () => !offlineAIManager.getSnapshot().effectiveOffline
   );
 
   const photoInputRef = useRef<HTMLInputElement>(null);
@@ -631,8 +641,11 @@ export default function App() {
 
     void verifyAiServiceHealth(0);
 
+    const unsubOffline = offlineAIManager.subscribe((snap) => {
+      setOfflineSnap(snap);
+      setIsOnline(!snap.effectiveOffline);
+    });
     const onOnline = () => {
-      setIsOnline(true);
       syncRemoteOriginToNative();
       void verifyAiServiceHealth(0);
     };
@@ -645,6 +658,7 @@ export default function App() {
     return () => {
       unmounted = true;
       if (retryTimer !== null) window.clearTimeout(retryTimer);
+      unsubOffline();
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
       unsubTerminalOpen();
@@ -2262,13 +2276,25 @@ export default function App() {
     <div
       id="jarvis-app-root"
       className={`min-h-0 h-[100dvh] w-full flex flex-col relative overflow-hidden transition-colors ${
-        isDark ? 'bg-[#0d0d0d] text-zinc-100' : 'bg-white text-zinc-900'
+        isDark
+          ? 'bg-[radial-gradient(circle_at_50%_24%,#0d2248_0%,#050d20_45%,#030712_100%)] text-slate-100'
+          : 'bg-[radial-gradient(circle_at_50%_18%,#e2eeff_0%,#f4f7fc_55%,#f8fafc_100%)] text-slate-900'
       }`}
     >
+      {/* Subtle Ambient Blue Glow Layer */}
+      <div
+        className="pointer-events-none absolute inset-0 jarvis-ambient-canvas opacity-80"
+        aria-hidden="true"
+      />
+
       {/* Top Navigation Bar */}
       <div className="relative z-20 flex flex-col shrink-0">
         <HUDHeader
           isDark={isDark}
+          isOnline={isOnline}
+          connectionState={offlineSnap.connectionState}
+          isModelLoading={offlineSnap.isModelLoading}
+          onOpenOfflineMode={() => setIsOfflineModeOpen(true)}
           hasMessages={sessionMessages.length > 0}
           isSearchOpen={isChatSearchOpen}
           onToggleSearch={() => {
@@ -2279,6 +2305,7 @@ export default function App() {
             });
           }}
           onOpenMenu={() => setIsMenuOpen(true)}
+          onOpenSettings={() => setSettingsModalTab('menu')}
           onNewChat={() => {
             chatHistoryManager.startNewSession();
             setSearchQuery('');
@@ -2319,29 +2346,38 @@ export default function App() {
           accessibilityActive={Boolean(settings.accessibilityServiceEnabled)}
         />
 
-        {/* Offline Banner when internet is disconnected */}
+        {/* Offline Banner when internet is disconnected or Offline Mode is forced */}
         {!isOnline && (
-          <div
-            className={`px-4 py-1.5 flex items-center gap-2 text-xs border-b ${
+          <button
+            type="button"
+            onClick={() => setIsOfflineModeOpen(true)}
+            className={`w-full px-4 py-1.5 flex items-center justify-between gap-2 text-xs border-b text-left cursor-pointer transition-colors ${
               isDark
-                ? 'bg-amber-950/50 border-amber-500/25 text-amber-200'
-                : 'bg-amber-50 border-amber-200 text-amber-800'
+                ? 'bg-amber-950/50 hover:bg-amber-950/70 border-amber-500/25 text-amber-200'
+                : 'bg-amber-50 hover:bg-amber-100 border-amber-200 text-amber-800'
             }`}
           >
-            <WifiOff className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">
-              Internet band hai — local commands chalenge, online AI/research ke liye network on karein.
+            <span className="flex items-center gap-2 min-w-0">
+              <WifiOff className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">
+                {offlineSnap.preference === 'offline'
+                  ? 'Manual Offline Mode active — on-device commands, notes & local memory ready.'
+                  : 'Internet band hai — Offline AI engine active (no cloud calls).'}
+              </span>
             </span>
-          </div>
+            <span className="shrink-0 underline underline-offset-2 text-[11px] font-medium">
+              Manage
+            </span>
+          </button>
         )}
 
         {/* Actionable Notice Banner (with direct Server Setup & Phone Voice opt-in when relevant) */}
         {statusNotice && (
           <div
-            className={`px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs border-b animate-fade-in ${
+            className={`px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs border-b animate-fade-in backdrop-blur-md ${
               isDark
-                ? 'bg-[#171717] border-white/[0.08] text-zinc-200'
-                : 'bg-zinc-50 border-zinc-200 text-zinc-800'
+                ? 'bg-[#0a162d]/90 border-sky-400/15 text-slate-200'
+                : 'bg-blue-50/90 border-blue-200 text-slate-800'
             }`}
           >
             <span className="flex-1 min-w-[180px] font-medium leading-snug">{statusNotice}</span>
@@ -2373,7 +2409,7 @@ export default function App() {
                           'Phone Voice Backup ON ho gaya hai. Ab har jawab automatic bolkar sunaya jayega.'
                         );
                       }}
-                      className="min-h-[28px] px-2.5 rounded-lg bg-[#10a37f] text-white font-medium cursor-pointer"
+                      className="min-h-[28px] px-2.5 rounded-lg liquid-send-btn text-white font-medium cursor-pointer"
                     >
                       Use Phone Voice
                     </button>
@@ -2386,8 +2422,8 @@ export default function App() {
                     }}
                     className={`min-h-[28px] px-2.5 rounded-lg border font-medium cursor-pointer ${
                       isDark
-                        ? 'border-white/15 text-zinc-200 hover:bg-white/10'
-                        : 'border-zinc-300 text-zinc-800 hover:bg-zinc-200'
+                        ? 'border-sky-400/25 text-sky-200 hover:bg-sky-400/10'
+                        : 'border-blue-200 text-blue-700 hover:bg-blue-100'
                     }`}
                   >
                     Server Setup
@@ -2398,7 +2434,7 @@ export default function App() {
                 type="button"
                 onClick={() => setStatusNotice(null)}
                 className={`p-1 rounded-lg cursor-pointer ${
-                  isDark ? 'text-zinc-400 hover:bg-white/10' : 'text-zinc-500 hover:bg-zinc-200'
+                  isDark ? 'text-slate-400 hover:bg-white/10' : 'text-slate-500 hover:bg-blue-100'
                 }`}
                 aria-label="Dismiss notice"
               >
@@ -2409,78 +2445,51 @@ export default function App() {
         )}
       </div>
 
-      {/* Main Workspace: Minimal Welcoming Home OR Chat Stream */}
+      {/* Main Workspace: 3D Blue Liquid Orb Home OR Chat Stream */}
       <main className="flex-1 flex flex-col min-h-0 relative z-10">
         {sessionMessages.length === 0 && !searchQuery.trim() ? (
-          <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-6 flex flex-col items-center justify-center">
-            <div className="my-auto max-w-xl w-full mx-auto flex flex-col items-center text-center space-y-6">
-              <div className="flex flex-col items-center space-y-3">
-                <JarvisAvatar
-                  size="lg"
-                  isSpeaking={isSpeakingVoice}
-                  onClick={openLiveVoiceMode}
-                />
+          <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 sm:py-6 flex flex-col items-center justify-center">
+            <div className="my-auto max-w-lg w-full mx-auto flex flex-col items-center text-center gap-4 sm:gap-5">
+              {/* Greeting */}
+              <div className="space-y-1">
                 <h2
-                  className={`text-2xl sm:text-[28px] font-semibold tracking-tight ${
-                    isDark ? 'text-white' : 'text-zinc-900'
+                  className={`text-xl sm:text-[26px] font-semibold tracking-tight ${
+                    isDark ? 'text-white' : 'text-slate-900'
                   }`}
                 >
                   Namaste, {effectiveUserName}
                 </h2>
                 <p
-                  className={`text-sm ${
-                    isDark ? 'text-zinc-400' : 'text-zinc-500'
+                  className={`text-xs sm:text-sm ${
+                    isDark ? 'text-sky-200/65' : 'text-slate-500'
                   }`}
                 >
-                  Kaise madad kar sakta hoon aaj?
+                  {isOnline
+                    ? 'Kaise madad kar sakta hoon aaj?'
+                    : 'Offline Mode — local commands aur tools ready hain'}
                 </p>
               </div>
 
-              {/* Primary Quick Action: Open Real Terminal immediately from Home */}
-              <div className="w-full max-w-md space-y-2.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEffects.play('click');
-                    setIsTerminalOpen(true);
-                  }}
-                  className={`w-full min-h-[50px] px-4 py-3 rounded-2xl border flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
-                    isDark
-                      ? 'bg-[#10a37f]/12 hover:bg-[#10a37f]/20 border-[#10a37f]/35 text-emerald-200'
-                      : 'bg-emerald-50 hover:bg-emerald-100/80 border-emerald-200 text-emerald-900'
-                  }`}
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                        isDark ? 'bg-[#10a37f]/25 text-emerald-300' : 'bg-emerald-600 text-white'
-                      }`}
-                    >
-                      <Terminal className="w-[18px] h-[18px]" />
-                    </div>
-                    <div className="min-w-0">
-                      <span className="text-sm font-semibold block truncate">
-                        Open Terminal
-                      </span>
-                      <span
-                        className={`text-[11px] block truncate ${
-                          isDark ? 'text-emerald-300/75' : 'text-emerald-700'
-                        }`}
-                      >
-                        Real commands, workspace &amp; device diagnostics
-                      </span>
-                    </div>
-                  </div>
-                  <span
-                    className={`text-xs font-mono shrink-0 ${
-                      isDark ? 'text-emerald-300' : 'text-emerald-700'
-                    }`}
-                  >
-                    &gt;_
-                  </span>
-                </button>
+              {/* Centerpiece 3D Blue Liquid AI Orb connected to REAL assistant state */}
+              <AIOrb
+                variant="home"
+                state={
+                  offlineSnap.connectionState === 'switching'
+                    ? 'switching'
+                    : offlineSnap.isModelLoading
+                    ? 'model_loading'
+                    : orbState
+                }
+                audioLevel={audioLevel}
+                isOffline={!isOnline}
+                onClick={() => {
+                  soundEffects.play('click');
+                  openLiveVoiceMode();
+                }}
+              />
 
-                {/* Compact Starter Suggestions */}
+              {/* Compact Quick Suggestions */}
+              <div className="w-full max-w-md space-y-2.5 pt-1">
                 <div className="w-full grid grid-cols-2 gap-2 text-left">
                   {[
                     { label: 'Aaj ki taaza khabar', prompt: 'Aaj ki top news aur weather batao' },
@@ -2492,16 +2501,59 @@ export default function App() {
                       key={idx}
                       type="button"
                       onClick={() => handleSendPrompt(item.prompt)}
-                      className={`min-h-[48px] px-3.5 py-2.5 rounded-2xl border text-xs sm:text-[13px] font-medium transition-colors cursor-pointer ${
+                      className={`min-h-[46px] px-3.5 py-2.5 rounded-2xl border text-xs sm:text-[13px] font-medium transition-all cursor-pointer ${
                         isDark
-                          ? 'bg-[#171717] hover:bg-[#212121] border-white/[0.08] text-zinc-200'
-                          : 'bg-zinc-50 hover:bg-zinc-100 border-zinc-200 text-zinc-800'
+                          ? 'liquid-glass-interactive text-slate-200'
+                          : 'bg-white/85 hover:bg-blue-50 border-blue-100 text-slate-800 shadow-sm'
                       }`}
                     >
                       {item.label}
                     </button>
                   ))}
                 </div>
+
+                {/* Subtle Terminal Shortcut */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEffects.play('click');
+                    setIsTerminalOpen(true);
+                  }}
+                  className={`w-full min-h-[46px] px-4 py-2.5 rounded-2xl border flex items-center justify-between gap-3 text-left transition-all cursor-pointer ${
+                    isDark
+                      ? 'bg-[#08152f]/75 hover:bg-[#0d2147]/85 border-sky-400/20 text-sky-200'
+                      : 'bg-blue-50/90 hover:bg-blue-100/80 border-blue-200 text-blue-900'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div
+                      className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                        isDark ? 'bg-sky-500/18 text-cyan-300' : 'bg-blue-600 text-white'
+                      }`}
+                    >
+                      <Terminal className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <span className="text-[13px] font-semibold block truncate">
+                        Open Terminal
+                      </span>
+                      <span
+                        className={`text-[11px] block truncate ${
+                          isDark ? 'text-sky-300/65' : 'text-blue-700/80'
+                        }`}
+                      >
+                        Real commands, workspace &amp; diagnostics
+                      </span>
+                    </div>
+                  </div>
+                  <span
+                    className={`text-xs font-mono shrink-0 ${
+                      isDark ? 'text-cyan-300' : 'text-blue-700'
+                    }`}
+                  >
+                    &gt;_
+                  </span>
+                </button>
               </div>
             </div>
           </div>
@@ -2547,18 +2599,64 @@ export default function App() {
         )}
       </main>
 
-      {/* Bottom Smart Message Composer */}
-      <footer className="relative z-20 px-3 sm:px-6 pb-3 pt-1.5 shrink-0">
+      {/* Bottom Voice & Text Interaction Dock */}
+      <footer className="relative z-20 px-3 sm:px-6 pb-[calc(env(safe-area-inset-bottom,0px)+0.75rem)] pt-1.5 shrink-0">
         <div className="max-w-3xl mx-auto flex flex-col gap-2">
-          {/* Attached Photo / Live Voice Transcript Preview */}
-          {(attachedPhoto || (isRecording && transcriptText)) && (
+          {/* Listening Feedback / Attached Photo / Transcript Preview */}
+          {(attachedPhoto || isRecording || (isSpeakingVoice && voiceFullSpeakText)) && (
             <div className="flex items-center gap-2 flex-wrap px-1">
+              {isRecording && (
+                <div
+                  className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full border text-xs font-medium backdrop-blur-md ${
+                    isDark
+                      ? 'bg-cyan-500/12 border-cyan-400/35 text-cyan-200'
+                      : 'bg-blue-50 border-blue-200 text-blue-700'
+                  }`}
+                >
+                  <span className="flex items-center gap-0.5 h-3.5" aria-hidden="true">
+                    {[0.4, 0.85, 1, 0.65].map((m, i) => (
+                      <span
+                        key={i}
+                        className="w-0.5 rounded-full bg-cyan-400 transition-transform duration-100"
+                        style={{
+                          height: '100%',
+                          transform: `scaleY(${Math.max(0.28, Math.min(1, 0.3 + audioLevel * 1.4 * m))})`,
+                        }}
+                      />
+                    ))}
+                  </span>
+                  <span className="truncate max-w-[230px]">
+                    {transcriptText || 'Listening... speak now'}
+                  </span>
+                </div>
+              )}
+
+              {!isRecording && isSpeakingVoice && voiceFullSpeakText && (
+                <div
+                  className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full border text-xs backdrop-blur-md ${
+                    isDark
+                      ? 'bg-sky-500/12 border-sky-400/30 text-sky-200'
+                      : 'bg-blue-50 border-blue-200 text-blue-700'
+                  }`}
+                >
+                  <Volume2 className="w-3.5 h-3.5 animate-pulse" />
+                  <span>JARVIS bol raha hai...</span>
+                  <button
+                    type="button"
+                    onClick={() => voiceManager.stop()}
+                    className="ml-1 text-[11px] underline cursor-pointer opacity-80 hover:opacity-100"
+                  >
+                    Stop
+                  </button>
+                </div>
+              )}
+
               {attachedPhoto && (
                 <div
-                  className={`inline-flex items-center gap-2 px-2.5 py-1.5 rounded-xl border text-xs ${
+                  className={`inline-flex items-center gap-2 px-2.5 py-1.5 rounded-xl border text-xs backdrop-blur-md ${
                     isDark
-                      ? 'bg-[#171717] border-white/10 text-zinc-200'
-                      : 'bg-zinc-100 border-zinc-200 text-zinc-800'
+                      ? 'bg-[#0a162d]/90 border-sky-400/20 text-slate-200'
+                      : 'bg-white border-blue-200 text-slate-800'
                   }`}
                 >
                   <img
@@ -2575,8 +2673,8 @@ export default function App() {
                     }
                     className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-medium cursor-pointer disabled:opacity-50 ${
                       isDark
-                        ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
-                        : 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                        ? 'border-sky-400/30 bg-sky-500/12 text-sky-300 hover:bg-sky-500/20'
+                        : 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100'
                     }`}
                     title="Extract Hindi/English text from this photo (OCR)"
                   >
@@ -2588,7 +2686,7 @@ export default function App() {
                     onClick={() => openPhotoEditorWith(attachedPhoto, undefined)}
                     className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-medium cursor-pointer ${
                       isDark
-                        ? 'border-sky-500/30 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20'
+                        ? 'border-cyan-400/30 bg-cyan-500/12 text-cyan-300 hover:bg-cyan-500/20'
                         : 'border-sky-300 bg-sky-50 text-sky-700 hover:bg-sky-100'
                     }`}
                     title="Crop, filters, brightness, draw & text edit (Offline)"
@@ -2606,27 +2704,15 @@ export default function App() {
                   </button>
                 </div>
               )}
-
-              {isRecording && transcriptText && (
-                <div
-                  className={`px-3 py-1.5 rounded-xl border text-xs truncate max-w-full ${
-                    isDark
-                      ? 'bg-[#171717] border-white/10 text-zinc-200'
-                      : 'bg-zinc-100 border-zinc-200 text-zinc-800'
-                  }`}
-                >
-                  {transcriptText}
-                </div>
-              )}
             </div>
           )}
 
-          {/* Rounded ChatGPT-Style Composer */}
+          {/* Futuristic Dark Glass One-Hand Composer */}
           <div
-            className={`relative rounded-[26px] border px-2.5 py-1.5 flex items-end gap-1.5 transition-colors ${
+            className={`relative rounded-[28px] border px-2 py-1.5 flex items-end gap-1.5 transition-all liquid-glass-input ${
               isDark
-                ? 'bg-[#212121] border-white/[0.1] focus-within:border-white/25'
-                : 'bg-[#f4f4f5] border-zinc-200 focus-within:border-zinc-400'
+                ? 'focus-within:border-sky-400/45 focus-within:shadow-[0_0_24px_rgba(37,99,235,0.22)]'
+                : 'focus-within:border-blue-400'
             }`}
           >
             <input
@@ -2659,7 +2745,7 @@ export default function App() {
               className="hidden"
             />
 
-            {/* Quick + Attachment Menu (Camera / Gallery / Photo OCR / Document) */}
+            {/* Quick + Attachment Menu */}
             <div ref={attachMenuContainerRef} className="relative shrink-0 mb-0.5">
               <button
                 type="button"
@@ -2667,11 +2753,11 @@ export default function App() {
                 className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
                   isAttachMenuOpen
                     ? isDark
-                      ? 'bg-white/15 text-white'
-                      : 'bg-zinc-200 text-zinc-950'
+                      ? 'bg-sky-500/20 text-sky-200'
+                      : 'bg-blue-100 text-blue-700'
                     : isDark
-                    ? 'text-zinc-300 hover:text-white hover:bg-white/[0.08]'
-                    : 'text-zinc-600 hover:text-zinc-900 hover:bg-zinc-200/80'
+                    ? 'text-slate-300 hover:text-sky-200 hover:bg-sky-400/10'
+                    : 'text-slate-600 hover:text-blue-700 hover:bg-blue-50'
                 }`}
                 title="Camera, Photo, OCR & Document"
                 aria-label="Attach Camera, Photo or Document"
@@ -2681,10 +2767,8 @@ export default function App() {
 
               {isAttachMenuOpen && (
                 <div
-                  className={`absolute bottom-12 left-0 w-56 rounded-2xl border p-1.5 shadow-2xl z-40 animate-fade-in ${
-                    isDark
-                      ? 'bg-[#171717] border-white/12 text-zinc-100'
-                      : 'bg-white border-zinc-200 text-zinc-900'
+                  className={`absolute bottom-13 left-0 w-58 rounded-2xl border p-1.5 shadow-2xl z-40 animate-fade-in liquid-glass-elevated ${
+                    isDark ? 'text-slate-100' : 'text-slate-900'
                   }`}
                 >
                   <button
@@ -2694,10 +2778,10 @@ export default function App() {
                       cameraInputRef.current?.click();
                     }}
                     className={`w-full px-3 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2.5 cursor-pointer text-left ${
-                      isDark ? 'hover:bg-white/[0.07]' : 'hover:bg-zinc-100'
+                      isDark ? 'hover:bg-sky-400/10' : 'hover:bg-blue-50'
                     }`}
                   >
-                    <Camera className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <Camera className="w-4 h-4 text-cyan-400 shrink-0" />
                     <span>Camera se Photo Lo</span>
                   </button>
                   <button
@@ -2707,7 +2791,7 @@ export default function App() {
                       photoInputRef.current?.click();
                     }}
                     className={`w-full px-3 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2.5 cursor-pointer text-left ${
-                      isDark ? 'hover:bg-white/[0.07]' : 'hover:bg-zinc-100'
+                      isDark ? 'hover:bg-sky-400/10' : 'hover:bg-blue-50'
                     }`}
                   >
                     <ImagePlus className="w-4 h-4 text-sky-400 shrink-0" />
@@ -2720,10 +2804,10 @@ export default function App() {
                       openPhotoEditorWith(attachedPhoto, undefined);
                     }}
                     className={`w-full px-3 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2.5 cursor-pointer text-left ${
-                      isDark ? 'hover:bg-white/[0.07]' : 'hover:bg-zinc-100'
+                      isDark ? 'hover:bg-sky-400/10' : 'hover:bg-blue-50'
                     }`}
                   >
-                    <Wand2 className="w-4 h-4 text-[#10a37f] shrink-0" />
+                    <Wand2 className="w-4 h-4 text-blue-400 shrink-0" />
                     <span>Photo Edit Karein</span>
                   </button>
                   <button
@@ -2733,7 +2817,7 @@ export default function App() {
                       ocrPhotoInputRef.current?.click();
                     }}
                     className={`w-full px-3 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2.5 cursor-pointer text-left ${
-                      isDark ? 'hover:bg-white/[0.07]' : 'hover:bg-zinc-100'
+                      isDark ? 'hover:bg-sky-400/10' : 'hover:bg-blue-50'
                     }`}
                   >
                     <ScanText className="w-4 h-4 text-amber-400 shrink-0" />
@@ -2746,10 +2830,10 @@ export default function App() {
                       docInputRef.current?.click();
                     }}
                     className={`w-full px-3 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2.5 cursor-pointer text-left ${
-                      isDark ? 'hover:bg-white/[0.07]' : 'hover:bg-zinc-100'
+                      isDark ? 'hover:bg-sky-400/10' : 'hover:bg-blue-50'
                     }`}
                   >
-                    <FileText className="w-4 h-4 text-purple-400 shrink-0" />
+                    <FileText className="w-4 h-4 text-indigo-400 shrink-0" />
                     <span>PDF / Document Padhein</span>
                   </button>
                 </div>
@@ -2771,20 +2855,53 @@ export default function App() {
               aria-label="Message JARVIS"
               className={`flex-1 min-w-0 bg-transparent px-1.5 py-2.5 text-[15px] leading-[1.45] resize-none max-h-[136px] overflow-y-auto focus:outline-none ${
                 isDark
-                  ? 'text-zinc-100 placeholder-zinc-500'
-                  : 'text-zinc-900 placeholder-zinc-400'
+                  ? 'text-slate-100 placeholder-slate-400/75'
+                  : 'text-slate-900 placeholder-slate-400'
               }`}
             />
 
+            {/* Replay Last Response Quick Button when idle & reply exists */}
+            {!hasComposerContent && !isRecording && voiceFullSpeakText && (
+              <button
+                type="button"
+                onClick={() => {
+                  voiceManager.unlockAudio();
+                  if (isSpeakingVoice) {
+                    voiceManager.stop();
+                  } else {
+                    soundEffects.play('click');
+                    voiceManager.resetNeuralTtsState();
+                    void voiceManager.speak(voiceFullSpeakText);
+                  }
+                }}
+                className={`w-10 h-10 mb-0.5 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                  isSpeakingVoice
+                    ? 'bg-cyan-500/20 text-cyan-300'
+                    : isDark
+                    ? 'text-slate-300 hover:text-sky-300 hover:bg-sky-400/10'
+                    : 'text-slate-600 hover:text-blue-700 hover:bg-blue-50'
+                }`}
+                title={isSpeakingVoice ? 'Stop Speaking' : 'Replay Last Response'}
+                aria-label={isSpeakingVoice ? 'Stop Speaking' : 'Replay Last Response'}
+              >
+                {isSpeakingVoice ? (
+                  <Square className="w-3.5 h-3.5 fill-current" />
+                ) : (
+                  <Volume2 className="w-[18px] h-[18px]" />
+                )}
+              </button>
+            )}
+
+            {/* Animated Primary Microphone Button */}
             <button
               type="button"
               onClick={handleToggleListening}
-              className={`w-10 h-10 mb-0.5 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+              className={`w-11 h-11 mb-0.5 rounded-full flex items-center justify-center transition-all cursor-pointer shrink-0 active:scale-95 border ${
                 isRecording
-                  ? 'bg-rose-600 text-white animate-liquid-record'
+                  ? 'bg-gradient-to-br from-cyan-500 to-blue-600 border-cyan-300/60 text-white shadow-[0_0_20px_rgba(34,211,238,0.45)] animate-liquid-record'
                   : isDark
-                  ? 'text-zinc-300 hover:text-white hover:bg-white/[0.08]'
-                  : 'text-zinc-600 hover:text-zinc-900 hover:bg-zinc-200/80'
+                  ? 'bg-sky-500/12 border-sky-400/25 text-sky-300 hover:bg-sky-500/22 hover:text-white'
+                  : 'bg-blue-50 border-blue-200 text-blue-700 hover:bg-blue-100'
               }`}
               title={isRecording ? 'Stop Recording' : 'Voice Dictation'}
               aria-label={isRecording ? 'Stop Recording' : 'Voice Dictation'}
@@ -2797,10 +2914,10 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleStopGeneration}
-                  className={`w-10 h-10 mb-0.5 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                  className={`w-10 h-10 mb-0.5 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 border ${
                     isDark
-                      ? 'bg-rose-500/20 text-rose-400 hover:bg-rose-500/30 border border-rose-500/30'
-                      : 'bg-rose-50 text-rose-600 hover:bg-rose-100 border border-rose-200'
+                      ? 'bg-rose-500/18 text-rose-300 hover:bg-rose-500/28 border-rose-400/35'
+                      : 'bg-rose-50 text-rose-600 hover:bg-rose-100 border-rose-200'
                   }`}
                   title="Stop generating"
                   aria-label="Stop generating"
@@ -2811,11 +2928,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => handleSendPrompt(inputText)}
-                    className={`w-10 h-10 mb-0.5 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
-                      isDark
-                        ? 'bg-white text-zinc-950 hover:bg-zinc-200'
-                        : 'bg-zinc-900 text-white hover:bg-zinc-800'
-                    }`}
+                    className="w-10 h-10 mb-0.5 rounded-full flex items-center justify-center cursor-pointer shrink-0 liquid-send-btn active:scale-95"
                     title="Interrupt and send new instruction"
                     aria-label="Interrupt and send new instruction"
                   >
@@ -2827,11 +2940,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => handleSendPrompt(inputText)}
-                className={`w-10 h-10 mb-0.5 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
-                  isDark
-                    ? 'bg-white text-zinc-950 hover:bg-zinc-200'
-                    : 'bg-zinc-900 text-white hover:bg-zinc-800'
-                }`}
+                className="w-10 h-10 mb-0.5 rounded-full flex items-center justify-center cursor-pointer shrink-0 liquid-send-btn active:scale-95"
                 title="Send Message"
                 aria-label="Send Message"
               >
@@ -2841,11 +2950,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={openLiveVoiceMode}
-                className={`w-10 h-10 mb-0.5 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
-                  isDark
-                    ? 'bg-white text-zinc-950 hover:bg-zinc-200'
-                    : 'bg-zinc-900 text-white hover:bg-zinc-800'
-                }`}
+                className="w-10 h-10 mb-0.5 rounded-full flex items-center justify-center cursor-pointer shrink-0 liquid-send-btn active:scale-95"
                 title="Start Continuous Live Voice Mode"
                 aria-label="Start Continuous Live Voice Mode"
               >
@@ -2859,11 +2964,18 @@ export default function App() {
       {/* Live Speaking Voice Overlay */}
       {isSpeakingMode && (
         <SpeakingChatView
-          orbState={orbState}
+          orbState={
+            offlineSnap.connectionState === 'switching'
+              ? 'switching'
+              : offlineSnap.isModelLoading
+              ? 'model_loading'
+              : orbState
+          }
           audioLevel={audioLevel}
           statusText={voiceStatusText}
           speakText={voiceFullSpeakText}
           transcriptText={transcriptText}
+          isOffline={!isOnline}
           activeAction={activeAction}
           activeScanningUrl={activeScanningUrl}
           onToggleListening={handleToggleListening}
@@ -3046,6 +3158,8 @@ export default function App() {
             onOpenSelfEvolution: (tab = 'features') =>
               setSelfEvolutionModal({ isOpen: true, tab }),
             onOpenApkStudio: () => setIsApkStudioOpen(true),
+            onOpenOfflineMode: () => setIsOfflineModeOpen(true),
+            onOpenVoiceStudio: () => setIsVoiceStudioOpen(true),
           }}
         />
       )}
@@ -3328,6 +3442,19 @@ export default function App() {
         feature={activeDynamicFeature}
         onClose={() => setActiveDynamicFeature(null)}
         onRunWorkflow={(promptText) => handleSendPrompt(promptText)}
+      />
+
+      <OfflineModeModal
+        isOpen={isOfflineModeOpen}
+        onClose={() => setIsOfflineModeOpen(false)}
+        onNotify={(msg) => setStatusNotice(msg)}
+      />
+
+      <CustomVoiceStudioModal
+        isOpen={isVoiceStudioOpen}
+        onClose={() => setIsVoiceStudioOpen(false)}
+        settings={settings}
+        onUpdateSettings={(next) => applySettings(next)}
       />
     </div>
   );

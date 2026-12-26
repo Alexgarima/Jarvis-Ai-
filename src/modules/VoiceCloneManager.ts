@@ -1,5 +1,187 @@
-import { ClonedVoiceData, VoiceProfile } from '../types/jarvis';
+import {
+  ClonedVoiceData,
+  CustomVoiceEngineType,
+  VoiceLanguageOption,
+  VoiceProfile,
+} from '../types/jarvis';
 import { speechManager } from './SpeechManager';
+
+const VOICE_DB_NAME = 'jarvis_voice_studio_v1';
+const VOICE_DB_STORE = 'samples';
+const CLONE_SERVER_URL_KEY = 'jarvis_voice_clone_server_url_v1';
+const CLONE_ENGINE_PREF_KEY = 'jarvis_voice_clone_engine_pref_v1';
+const CLONE_LANG_PREF_KEY = 'jarvis_voice_clone_lang_pref_v1';
+const CLONE_CONSENT_KEY = 'jarvis_voice_clone_consent_v1';
+
+export interface VoiceSampleRecord {
+  id: string;
+  label: string;
+  mimeType: string;
+  durationSec: number;
+  pitchHz: number;
+  calibratedPitch: number;
+  calibratedRate: number;
+  sizeBytes: number;
+  createdAt: number;
+  source: 'microphone' | 'file_import';
+  avgRms?: number;
+  qualityNote?: string;
+  audioDataUrl?: string;
+}
+
+export interface VoiceCloningEngineSpec {
+  id: string;
+  name: string;
+  category: 'acoustic_calibration' | 'zero_shot_clone' | 'local_tts_fallback';
+  license: string;
+  commercialAllowed: boolean;
+  modelSize: string;
+  ramRequirement: string;
+  androidOnDevice: boolean;
+  offlineCapable: boolean;
+  hindiSupport: string;
+  englishSupport: string;
+  hinglishLimitation: string;
+  minSampleSec: number;
+  summary: string;
+}
+
+export const VOICE_CLONING_ENGINE_CATALOG: VoiceCloningEngineSpec[] = [
+  {
+    id: 'openvoice-v2',
+    name: 'OpenVoice v2 (MIT)',
+    category: 'zero_shot_clone',
+    license: 'MIT License (code & official checkpoints)',
+    commercialAllowed: true,
+    modelSize: '~350 MB – 600 MB (base + tone converter)',
+    ramRequirement: '4–8 GB RAM/VRAM recommended (server)',
+    androidOnDevice: false,
+    offlineCapable: false,
+    hindiSupport: 'Via cross-lingual tone transfer / compatible base speaker',
+    englishSupport: 'Strong zero-shot tone cloning',
+    hinglishLimitation: 'Mixed Hindi-English prosody depends on the base speaker; not verified on Vivo V2065.',
+    minSampleSec: 6,
+    summary: 'Permissive MIT zero-shot tone-color cloning ideal for a self-hosted cloning server.',
+  },
+  {
+    id: 'chatterbox-multilingual',
+    name: 'Chatterbox Multilingual / Nano (MIT)',
+    category: 'zero_shot_clone',
+    license: 'MIT License',
+    commercialAllowed: true,
+    modelSize: '~220 MB (Nano 110M) to ~1 GB (Multilingual 500M)',
+    ramRequirement: '4–6 GB VRAM/RAM (server recommended)',
+    androidOnDevice: false,
+    offlineCapable: false,
+    hindiSupport: 'Multilingual checkpoint supports Hindi',
+    englishSupport: 'Strong natural zero-shot cloning',
+    hinglishLimitation: 'Code-switched Hinglish pronunciation can shift accents between words.',
+    minSampleSec: 5,
+    summary: 'Lightweight permissive open-source cloning model; best run on a companion server or GPU.',
+  },
+  {
+    id: 'xtts-v2',
+    name: 'Coqui XTTS-v2 (CPML)',
+    category: 'zero_shot_clone',
+    license: 'Coqui Public Model License (CPML — non-commercial without license)',
+    commercialAllowed: false,
+    modelSize: '~1.8 GB (~750M parameters)',
+    ramRequirement: '6 GB VRAM / 8–16 GB system RAM',
+    androidOnDevice: false,
+    offlineCapable: false,
+    hindiSupport: 'Native Hindi (hi) + cross-language cloning',
+    englishSupport: 'High quality (24 kHz)',
+    hinglishLimitation: 'Romanized Hinglish often needs Devanagari conversion for clean pronunciation.',
+    minSampleSec: 6,
+    summary: 'Well-known multilingual zero-shot cloning model; too heavy for 4 GB Android RAM directly.',
+  },
+  {
+    id: 'f5-tts-indic',
+    name: 'F5-TTS / IndicF5',
+    category: 'zero_shot_clone',
+    license: 'MIT code / CC-BY-NC-4.0 official weights (Non-Commercial)',
+    commercialAllowed: false,
+    modelSize: '~1.2 GB – 1.5 GB',
+    ramRequirement: '6–8 GB VRAM (server)',
+    androidOnDevice: false,
+    offlineCapable: false,
+    hindiSupport: 'Very strong via IndicF5 fine-tunes',
+    englishSupport: 'Strong flow-matching zero-shot cloning',
+    hinglishLimitation: 'Requires Devanagari or mixed-script testing; heavy DiT architecture unsuitable for 4 GB phones.',
+    minSampleSec: 5,
+    summary: 'High-prosody flow-matching cloning for Hindi/Indian languages on a remote server.',
+  },
+  {
+    id: 'piper-tts',
+    name: 'Piper TTS (Non-Cloning Local Fallback)',
+    category: 'local_tts_fallback',
+    license: 'MIT (legacy core) / GPL-3.0 (Open Home Foundation fork); model dataset licenses vary (e.g. CC BY 4.0)',
+    commercialAllowed: true,
+    modelSize: '50 MB – 150 MB per Hindi ONNX voice',
+    ramRequirement: '50 MB – 150 MB RAM',
+    androidOnDevice: true,
+    offlineCapable: true,
+    hindiSupport: 'Good (IndicTTS-derived ONNX voices)',
+    englishSupport: 'Good (fast local ONNX)',
+    hinglishLimitation: 'Does NOT clone your voice — fixed speaker models only.',
+    minSampleSec: 0,
+    summary: 'Lightweight offline TTS fallback candidate for Android 12 (4 GB RAM). Not voice cloning.',
+  },
+];
+
+export const RECORDING_GUIDANCE_TIPS = [
+  'Record in a quiet room — turn off fans, TV, and background music.',
+  'Hold the phone 15–20 cm away and speak at your normal, relaxed pace.',
+  'Read 2–3 natural sentences (minimum 6–15 seconds total) for reliable cloning quality.',
+  'Include both Hindi/Hinglish and English words if you want bilingual replies.',
+  'Avoid whispering, shouting, or clipping the microphone.',
+];
+
+export const SAMPLE_SCRIPTS: Record<'hi' | 'hinglish' | 'en', string> = {
+  hi: 'नमस्ते, मैं जार्विस के लिए अपनी आवाज़ रिकॉर्ड कर रहा हूँ। आज मौसम बहुत अच्छा है और मैं बिल्कुल स्पष्ट बोल रहा हूँ।',
+  hinglish:
+    'Hello Jarvis, main apni natural voice record kar raha hoon. Mujhe Hindi aur English dono mein clear aur friendly jawab pasand hain.',
+  en: 'Hello Jarvis, I am recording my own voice sample with explicit permission. I speak clearly at a steady, natural pace for testing.',
+};
+
+/**
+ * Detect primary language of a response text for Hindi / Hinglish / English routing.
+ */
+export function detectSpeechLanguage(text: string): 'hi' | 'hinglish' | 'en' {
+  const s = (text || '').trim();
+  if (!s) return 'en';
+  const devanagariCount = (s.match(/[\u0900-\u097F]/g) || []).length;
+  if (devanagariCount >= 3 || devanagariCount / Math.max(1, s.length) > 0.12) {
+    return 'hi';
+  }
+  const hinglishHits = (
+    s
+      .toLowerCase()
+      .match(
+        /\b(namaste|namaskar|hai|hain|hoon|hu|ho|tha|thi|kya|kaise|kaisa|kaisi|nahi|nhi|haan|haanji|karo|kardo|mera|meri|mere|aap|aapka|aapki|tum|tumhara|batao|bata|sakte|sakti|mein|me|aur|bhi|abhi|aaj|kal|parso|bahut|accha|achha|thik|theek|yaar|bhai|chahiye|hoga|hogi|karein|karna|lagao|banao|dikhao|sunao|kholo|band|chalu|shukriya|dhanyawad|kripya|ka|ki|ke|ko|se|par|yeh|ye|woh|wo|sab|kuch)\b/g
+      ) || []
+  ).length;
+  if (hinglishHits >= 2) return 'hinglish';
+  return 'en';
+}
+
+function openVoiceDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB unavailable on this device.'));
+      return;
+    }
+    const req = indexedDB.open(VOICE_DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(VOICE_DB_STORE)) {
+        db.createObjectStore(VOICE_DB_STORE, { keyPath: 'id' });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('Failed to open private voice sample store.'));
+  });
+}
 
 class VoiceCloneManager {
   private mediaRecorder: MediaRecorder | null = null;
@@ -11,17 +193,335 @@ class VoiceCloneManager {
   private currentAudioElement: HTMLAudioElement | null = null;
   private animFrameId: number | null = null;
 
+  public getEngineCatalog(): VoiceCloningEngineSpec[] {
+    return VOICE_CLONING_ENGINE_CATALOG;
+  }
+
+  public getCloneServerUrl(): string {
+    if (typeof window === 'undefined') return '';
+    try {
+      return window.localStorage.getItem(CLONE_SERVER_URL_KEY) || '';
+    } catch {
+      return '';
+    }
+  }
+
+  public setCloneServerUrl(url: string): { ok: boolean; error?: string } {
+    const cleaned = url.trim().replace(/\/+$/, '');
+    if (!cleaned) {
+      if (typeof window !== 'undefined') {
+        try {
+          window.localStorage.removeItem(CLONE_SERVER_URL_KEY);
+        } catch {}
+      }
+      return { ok: true };
+    }
+    try {
+      const parsed = new URL(cleaned);
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+        return { ok: false, error: 'URL https:// ya local http:// se shuru hona chahiye.' };
+      }
+    } catch {
+      return { ok: false, error: 'Valid cloning server URL daalein.' };
+    }
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(CLONE_SERVER_URL_KEY, cleaned);
+      } catch {}
+    }
+    return { ok: true };
+  }
+
+  public getEnginePreference(): CustomVoiceEngineType {
+    if (typeof window === 'undefined') return 'acoustic_calibration';
+    try {
+      const raw = window.localStorage.getItem(CLONE_ENGINE_PREF_KEY);
+      return raw === 'neural_clone_server' ? 'neural_clone_server' : 'acoustic_calibration';
+    } catch {
+      return 'acoustic_calibration';
+    }
+  }
+
+  public setEnginePreference(pref: CustomVoiceEngineType): void {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem(CLONE_ENGINE_PREF_KEY, pref);
+    } catch {}
+  }
+
+  public getLanguagePreference(): VoiceLanguageOption {
+    if (typeof window === 'undefined') return 'auto';
+    try {
+      const raw = window.localStorage.getItem(CLONE_LANG_PREF_KEY);
+      if (raw === 'hi' || raw === 'hinglish' || raw === 'en' || raw === 'auto') return raw;
+      return 'auto';
+    } catch {
+      return 'auto';
+    }
+  }
+
+  public setLanguagePreference(lang: VoiceLanguageOption): void {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem(CLONE_LANG_PREF_KEY, lang);
+    } catch {}
+  }
+
+  public getConsentState(): { confirmed: boolean; confirmedAt: number | null } {
+    if (typeof window === 'undefined') return { confirmed: false, confirmedAt: null };
+    try {
+      const raw = window.localStorage.getItem(CLONE_CONSENT_KEY);
+      if (!raw) return { confirmed: false, confirmedAt: null };
+      const parsed = JSON.parse(raw);
+      return {
+        confirmed: Boolean(parsed?.confirmed),
+        confirmedAt: typeof parsed?.confirmedAt === 'number' ? parsed.confirmedAt : null,
+      };
+    } catch {
+      return { confirmed: false, confirmedAt: null };
+    }
+  }
+
+  public setConsentConfirmed(confirmed: boolean): void {
+    if (typeof window === 'undefined') return;
+    try {
+      if (confirmed) {
+        window.localStorage.setItem(
+          CLONE_CONSENT_KEY,
+          JSON.stringify({ confirmed: true, confirmedAt: Date.now() })
+        );
+      } else {
+        window.localStorage.removeItem(CLONE_CONSENT_KEY);
+      }
+    } catch {}
+  }
+
+  // ----- Private On-Device Sample Vault (IndexedDB) -----
+  public async listSamples(): Promise<VoiceSampleRecord[]> {
+    try {
+      const db = await openVoiceDb();
+      return new Promise((resolve) => {
+        const tx = db.transaction(VOICE_DB_STORE, 'readonly');
+        const req = tx.objectStore(VOICE_DB_STORE).getAll();
+        req.onsuccess = () => {
+          db.close();
+          const items = (req.result || []) as VoiceSampleRecord[];
+          items.sort((a, b) => b.createdAt - a.createdAt);
+          resolve(items);
+        };
+        req.onerror = () => {
+          db.close();
+          resolve([]);
+        };
+      });
+    } catch {
+      return [];
+    }
+  }
+
+  public async saveSample(record: VoiceSampleRecord): Promise<void> {
+    const db = await openVoiceDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(VOICE_DB_STORE, 'readwrite');
+      tx.objectStore(VOICE_DB_STORE).put(record);
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        reject(tx.error || new Error('Voice sample save failed.'));
+      };
+    });
+  }
+
+  public async deleteSample(id: string): Promise<void> {
+    try {
+      const db = await openVoiceDb();
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(VOICE_DB_STORE, 'readwrite');
+        tx.objectStore(VOICE_DB_STORE).delete(id);
+        tx.oncomplete = () => {
+          db.close();
+          resolve();
+        };
+        tx.onerror = () => {
+          db.close();
+          reject(tx.error);
+        };
+      });
+    } catch {}
+  }
+
+  public async clearAllSamplesAndConsent(): Promise<void> {
+    this.stopAudio();
+    this.setConsentConfirmed(false);
+    try {
+      const db = await openVoiceDb();
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(VOICE_DB_STORE, 'readwrite');
+        tx.objectStore(VOICE_DB_STORE).clear();
+        tx.oncomplete = () => {
+          db.close();
+          resolve();
+        };
+        tx.onerror = () => {
+          db.close();
+          reject(tx.error);
+        };
+      });
+    } catch {}
+  }
+
+  public async probeCloneServer(overrideUrl?: string): Promise<{ ok: boolean; message: string }> {
+    const url = (overrideUrl !== undefined ? overrideUrl : this.getCloneServerUrl())
+      .trim()
+      .replace(/\/+$/, '');
+    if (!url) {
+      return {
+        ok: false,
+        message: 'Koi Voice Cloning server URL configured nahi hai. Neeche self-hosted OpenVoice v2 / Chatterbox / XTTS-v2 URL daalein.',
+      };
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      const isLocal = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?/i.test(url);
+      if (!isLocal) {
+        return {
+          ok: false,
+          message: 'Internet offline hai — remote cloning server reachable nahi hoga.',
+        };
+      }
+    }
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3500);
+      const res = await fetch(`${url}/health`, { method: 'GET', signal: controller.signal }).finally(() =>
+        clearTimeout(timer)
+      );
+      if (res.ok) {
+        return { ok: true, message: `Cloning server connected (${url}). Genuine zero-shot synthesis ready!` };
+      }
+      return { ok: false, message: `Server responded HTTP ${res.status}. Expected GET /health -> 200 OK.` };
+    } catch {
+      return {
+        ok: false,
+        message: 'Cloning server unreachable hai (CORS, network, ya server band ho sakta hai).',
+      };
+    }
+  }
+
+  /**
+   * Optional Genuine Neural Voice Cloning synthesis via a user-configured open-source server
+   * (e.g. OpenVoice v2, Chatterbox Multilingual, XTTS-v2, or IndicF5 implementing POST /synthesize).
+   * Never fakes cloning — if unavailable or unconsented, returns ok:false with an honest reason.
+   */
+  public async synthesizeWithCloneServer(params: {
+    text: string;
+    language?: VoiceLanguageOption;
+    speed?: number;
+    signal?: AbortSignal;
+  }): Promise<{ ok: boolean; audioBase64?: string; mimeType?: string; error?: string; engineName?: string }> {
+    const serverUrl = this.getCloneServerUrl();
+    if (!serverUrl) {
+      return { ok: false, error: 'No voice cloning server URL configured.' };
+    }
+    const consent = this.getConsentState();
+    if (!consent.confirmed) {
+      return {
+        ok: false,
+        error: 'Voice cloning consent confirm nahi hai. Custom Voice Studio mein consent checkbox check karein.',
+      };
+    }
+    const samples = await this.listSamples();
+    const refSample = samples.find((s) => Boolean(s.audioDataUrl));
+    if (!refSample?.audioDataUrl) {
+      return {
+        ok: false,
+        error: 'Koi reference voice recording saved nahi hai. Custom Voice Studio mein pehle apni awaaz record karein.',
+      };
+    }
+
+    const chosenLang =
+      !params.language || params.language === 'auto'
+        ? detectSpeechLanguage(params.text)
+        : params.language;
+    const serverLang = chosenLang === 'hinglish' ? 'hi' : chosenLang;
+
+    const controller = new AbortController();
+    const onExternalAbort = () => controller.abort();
+    params.signal?.addEventListener('abort', onExternalAbort, { once: true });
+    const timer = setTimeout(() => controller.abort(), 22000);
+
+    try {
+      const res = await fetch(`${serverUrl}/synthesize`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: params.text,
+          language: serverLang,
+          rawLanguage: chosenLang,
+          speed: params.speed ?? 1.0,
+          referenceAudioDataUrl: refSample.audioDataUrl,
+          referenceMimeType: refSample.mimeType,
+          consentConfirmed: true,
+        }),
+        signal: controller.signal,
+      });
+
+      if (!res.ok) {
+        return {
+          ok: false,
+          error: `Cloning server returned HTTP ${res.status}.`,
+        };
+      }
+
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (ct.includes('audio/')) {
+        const blob = await res.blob();
+        const dataUrl = await this.blobToDataUrl(blob);
+        const comma = dataUrl.indexOf(',');
+        const base64 = comma >= 0 ? dataUrl.slice(comma + 1) : '';
+        if (!base64) return { ok: false, error: 'Empty audio response from cloning server.' };
+        return {
+          ok: true,
+          audioBase64: base64,
+          mimeType: blob.type || ct || 'audio/wav',
+          engineName: 'Custom Clone Server',
+        };
+      }
+
+      const json = await res.json();
+      if (json?.audioBase64) {
+        return {
+          ok: true,
+          audioBase64: String(json.audioBase64),
+          mimeType: String(json.mimeType || 'audio/wav'),
+          engineName: String(json.engine || 'Custom Clone Server'),
+        };
+      }
+      return { ok: false, error: String(json?.error || 'Invalid audio response from cloning server.') };
+    } catch (err: any) {
+      return {
+        ok: false,
+        error:
+          err?.name === 'AbortError'
+            ? 'Cloning server timed out (22s).'
+            : err?.message || 'Cloning server connection failed.',
+      };
+    } finally {
+      clearTimeout(timer);
+      params.signal?.removeEventListener('abort', onExternalAbort);
+    }
+  }
+
   /**
    * Request REAL hardware microphone access and begin recording user's actual voice.
-   * Never fakes recording or generates synthetic tones—if the browser blocks the mic,
-   * it throws a clear error so the UI does not pretend to record.
    */
   public async startRecording(onAudioLevel?: (level: number) => void): Promise<void> {
     this.stopAudio();
     this.recordedChunks = [];
     this.recordingStartTime = Date.now();
 
-    // Release any active SpeechRecognition lock before requesting microphone
     try {
       if (speechManager.isListening()) {
         speechManager.stopRecording(false);
@@ -30,7 +530,7 @@ class VoiceCloneManager {
 
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
       throw new Error(
-        'Is browser me direct microphone recording supported nahi hai. Neeche "Phone Recorder / Audio File" button se apni awaaz select karein.'
+        'Is browser me direct microphone recording supported nahi hai. Neeche "Import Audio File" button se apni awaaz select karein.'
       );
     }
 
@@ -48,7 +548,7 @@ class VoiceCloneManager {
         stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       } catch {
         throw new Error(
-          'Browser me Microphone permission OFF/Blocked hai! Upar address bar ke paas Lock (🔒) ya Settings icon par tap karke Microphone ko "Allow" karein, ya neeche "Phone Voice Recorder / Audio File" button dabayein.'
+          'Microphone permission OFF/Blocked hai. Address bar ya Phone Settings mein Microphone ko "Allow" karein, ya audio file import karein.'
         );
       }
     }
@@ -58,9 +558,7 @@ class VoiceCloneManager {
       if (stream) {
         stream.getTracks().forEach((t) => t.stop());
       }
-      throw new Error(
-        'Microphone open nahi ho paya. Kripya browser me Microphone permission Allow karein ya neeche "Phone Voice Recorder / Audio File" button use karein.'
-      );
+      throw new Error('Microphone open nahi ho paya. Permission check karke dubara try karein.');
     }
 
     this.microphoneStream = stream;
@@ -76,7 +574,6 @@ class VoiceCloneManager {
     this.analyser.fftSize = 1024;
     source.connect(this.analyser);
 
-    // Real microphone audio level meter loop
     if (onAudioLevel) {
       const pcmData = new Uint8Array(this.analyser.frequencyBinCount);
       const updateMeter = () => {
@@ -86,14 +583,12 @@ class VoiceCloneManager {
         for (let i = 0; i < pcmData.length; i++) {
           sum += pcmData[i];
         }
-        const avg = sum / pcmData.length / 255;
-        onAudioLevel(avg);
+        onAudioLevel(sum / pcmData.length / 255);
         this.animFrameId = requestAnimationFrame(updateMeter);
       };
       updateMeter();
     }
 
-    // MediaRecorder setup on real mic stream
     const mimeTypes = [
       'audio/webm;codecs=opus',
       'audio/webm',
@@ -121,9 +616,6 @@ class VoiceCloneManager {
     this.mediaRecorder.start(100);
   }
 
-  /**
-   * Stop recording from real microphone, extract pitch/rate metrics, and generate clone data
-   */
   public async stopRecording(): Promise<{
     blob: Blob;
     audioUrl: string;
@@ -131,6 +623,8 @@ class VoiceCloneManager {
     calibratedPitch: number;
     calibratedRate: number;
     durationSec: number;
+    avgRms: number;
+    qualityNote: string;
   }> {
     if (this.animFrameId) {
       cancelAnimationFrame(this.animFrameId);
@@ -164,21 +658,17 @@ class VoiceCloneManager {
           }
 
           if (blob.size === 0) {
-            reject(new Error('Microphone se koi audio receive nahi hui. Kripya mic permission check karein.'));
+            reject(new Error('Microphone se koi audio receive nahi hui.'));
             return;
           }
 
           const audioUrl = await this.blobToDataUrl(blob);
-          const { pitchHz, calibratedPitch, calibratedRate, durationSec } =
-            await this.analyzeAudioAcoustics(blob, elapsedSec);
+          const analysis = await this.analyzeAudioAcoustics(blob, elapsedSec);
 
           resolve({
             blob,
             audioUrl,
-            pitchHz,
-            calibratedPitch,
-            calibratedRate,
-            durationSec,
+            ...analysis,
           });
         } catch (err) {
           reject(err);
@@ -198,9 +688,6 @@ class VoiceCloneManager {
     });
   }
 
-  /**
-   * Process an audio/voice file recorded via native Phone Voice Recorder or selected from storage
-   */
   public async absorbAudioFile(file: File): Promise<{
     blob: Blob;
     audioUrl: string;
@@ -208,25 +695,20 @@ class VoiceCloneManager {
     calibratedPitch: number;
     calibratedRate: number;
     durationSec: number;
+    avgRms: number;
+    qualityNote: string;
   }> {
     this.stopAudio();
     const audioUrl = await this.blobToDataUrl(file);
-    const { pitchHz, calibratedPitch, calibratedRate, durationSec } =
-      await this.analyzeAudioAcoustics(file, 4.0);
+    const analysis = await this.analyzeAudioAcoustics(file, 4.0);
 
     return {
       blob: file,
       audioUrl,
-      pitchHz,
-      calibratedPitch,
-      calibratedRate,
-      durationSec,
+      ...analysis,
     };
   }
 
-  /**
-   * Autocorrelation-based pitch ($F_0$) & rate extractor from recorded audio buffer
-   */
   private async analyzeAudioAcoustics(
     blob: Blob,
     fallbackDuration: number = 3.0
@@ -235,6 +717,8 @@ class VoiceCloneManager {
     calibratedPitch: number;
     calibratedRate: number;
     durationSec: number;
+    avgRms: number;
+    qualityNote: string;
   }> {
     try {
       const arrayBuffer = await blob.arrayBuffer();
@@ -243,23 +727,27 @@ class VoiceCloneManager {
       const audioBuffer = await offlineCtx.decodeAudioData(arrayBuffer);
       await offlineCtx.close();
 
-      const durationSec = Math.max(0.5, audioBuffer.duration);
+      const durationSec = Math.max(0.5, Number(audioBuffer.duration.toFixed(1)));
       const channelData = audioBuffer.getChannelData(0);
       const sampleRate = audioBuffer.sampleRate;
 
       let pitchSum = 0;
       let pitchCount = 0;
+      let totalRmsSum = 0;
+      let rmsCount = 0;
 
       const frameSize = 2048;
       const stepSize = 1024;
 
       for (let i = 0; i < channelData.length - frameSize; i += stepSize) {
         const frame = channelData.subarray(i, i + frameSize);
-
         let energy = 0;
         for (let j = 0; j < frame.length; j++) {
           energy += frame[j] * frame[j];
         }
+        const rms = Math.sqrt(energy / frame.length);
+        totalRmsSum += rms;
+        rmsCount++;
         if (energy < 0.01) continue;
 
         const fundamental = this.autoCorrelatePitch(frame, sampleRate);
@@ -269,6 +757,7 @@ class VoiceCloneManager {
         }
       }
 
+      const avgRms = rmsCount > 0 ? Number((totalRmsSum / rmsCount).toFixed(4)) : 0;
       const pitchHz = pitchCount > 0 ? Math.round(pitchSum / pitchCount) : 122;
 
       let calibratedPitch = Number((pitchHz / 125).toFixed(2));
@@ -277,59 +766,53 @@ class VoiceCloneManager {
       let energyPeaks = 0;
       const peakWindow = 2048;
       let lastPeak = false;
-
       for (let i = 0; i < channelData.length - peakWindow; i += peakWindow) {
         let frameEnergy = 0;
         for (let j = 0; j < peakWindow; j++) {
           frameEnergy += Math.abs(channelData[i + j]);
         }
         const isPeak = frameEnergy > 35;
-        if (isPeak && !lastPeak) {
-          energyPeaks++;
-        }
+        if (isPeak && !lastPeak) energyPeaks++;
         lastPeak = isPeak;
       }
 
       const syllablesPerSecond = energyPeaks / durationSec;
       let calibratedRate = 1.0;
-      if (syllablesPerSecond > 4.5) {
-        calibratedRate = 1.08;
-      } else if (syllablesPerSecond < 2.5 && syllablesPerSecond > 0) {
-        calibratedRate = 0.95;
-      }
+      if (syllablesPerSecond > 4.5) calibratedRate = 1.08;
+      else if (syllablesPerSecond < 2.5 && syllablesPerSecond > 0) calibratedRate = 0.95;
 
-      return {
-        pitchHz,
-        calibratedPitch,
-        calibratedRate,
-        durationSec: Number(durationSec.toFixed(1)),
-      };
-    } catch (e) {
-      console.warn('Acoustics analysis fallback:', e);
+      const qualityNote =
+        durationSec < 5
+          ? 'Short sample (<5s) — record 6–15s for better cloning quality.'
+          : avgRms < 0.015
+          ? 'Low volume detected — speak slightly closer to the microphone.'
+          : avgRms > 0.35
+          ? 'Audio may be loud/clipping — move the phone slightly back.'
+          : 'Good clarity and duration for voice cloning reference.';
+
+      return { pitchHz, calibratedPitch, calibratedRate, durationSec, avgRms, qualityNote };
+    } catch {
       return {
         pitchHz: 122,
         calibratedPitch: 1.0,
         calibratedRate: 1.0,
         durationSec: fallbackDuration,
+        avgRms: 0,
+        qualityNote: 'Audio saved (acoustic decoder unavailable in this browser).',
       };
     }
   }
 
-  /**
-   * Classical autocorrelation algorithm for fundamental pitch tracking
-   */
   private autoCorrelatePitch(buffer: Float32Array, sampleRate: number): number {
     const SIZE = buffer.length;
     let rms = 0;
-    for (let i = 0; i < SIZE; i++) {
-      rms += buffer[i] * buffer[i];
-    }
+    for (let i = 0; i < SIZE; i++) rms += buffer[i] * buffer[i];
     rms = Math.sqrt(rms / SIZE);
     if (rms < 0.01) return -1;
 
-    let r1 = 0,
-      r2 = SIZE - 1,
-      thres = 0.2;
+    let r1 = 0;
+    let r2 = SIZE - 1;
+    const thres = 0.2;
     for (let i = 0; i < SIZE / 2; i++) {
       if (Math.abs(buffer[i]) < thres) {
         r1 = i;
@@ -352,9 +835,9 @@ class VoiceCloneManager {
     }
 
     let d = 0;
-    while (c[d] > c[d + 1]) d++;
-    let maxval = -1,
-      maxpos = -1;
+    while (d + 1 < c.length && c[d] > c[d + 1]) d++;
+    let maxval = -1;
+    let maxpos = -1;
     for (let i = d; i < trimmed.length; i++) {
       if (c[i] > maxval) {
         maxval = c[i];
@@ -362,16 +845,12 @@ class VoiceCloneManager {
       }
     }
     const T0 = maxpos;
-
-    if (maxval / c[0] > 0.35 && T0 > 0) {
+    if (T0 > 0 && c[0] > 0 && maxval / c[0] > 0.35) {
       return sampleRate / T0;
     }
     return -1;
   }
 
-  /**
-   * Convert recorded Blob to Base64 Data URL
-   */
   private blobToDataUrl(blob: Blob): Promise<string> {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -381,9 +860,6 @@ class VoiceCloneManager {
     });
   }
 
-  /**
-   * Play the user's recorded original audio sample
-   */
   public playAudio(dataUrl: string, onEnded?: () => void): void {
     this.stopAudio();
     if (!dataUrl) {
@@ -395,15 +871,11 @@ class VoiceCloneManager {
       this.currentAudioElement = null;
       if (onEnded) onEnded();
     };
-    this.currentAudioElement.play().catch((err) => {
-      console.warn('Playback error:', err);
+    this.currentAudioElement.play().catch(() => {
       if (onEnded) onEnded();
     });
   }
 
-  /**
-   * Stop currently playing audio sample
-   */
   public stopAudio(): void {
     if (this.currentAudioElement) {
       this.currentAudioElement.pause();
@@ -412,18 +884,25 @@ class VoiceCloneManager {
   }
 
   /**
-   * Create a standardized Cloned VoiceProfile for VoiceManager
+   * Honest Custom VoiceProfile builder — NEVER labels pitch/rate tuning as "Neural clone".
    */
   public createClonedVoiceProfile(userName: string, cloneData: ClonedVoiceData): VoiceProfile {
+    const isGenuineServerClone =
+      cloneData.engineType === 'neural_clone_server' && Boolean(cloneData.cloneServerUrl);
+    const labelBase = cloneData.profileName?.trim() || `${userName}'s Voice`;
     return {
       id: 'cloned-user-voice',
-      name: `${userName}'s Voice (Cloned)`,
-      description: `Neural clone calibrated at ${cloneData.pitchHz || 122}Hz (${cloneData.calibratedPitch}x pitch, ${cloneData.calibratedRate}x speed)`,
+      name: isGenuineServerClone
+        ? `${labelBase} (Clone Server)`
+        : `${labelBase} (Pitch/Rate Calibration)`,
+      description: isGenuineServerClone
+        ? `Zero-shot cloning via configured server (${cloneData.cloneServerUrl}) · reference ${cloneData.sampleDurationSec || '?'}s`
+        : `Acoustic pitch/rate calibration only (${cloneData.pitchHz || 122}Hz, ${cloneData.calibratedPitch}x pitch, ${cloneData.calibratedRate}x speed) — NOT neural voice cloning`,
       type: 'clone',
       pitch: cloneData.calibratedPitch,
       rate: cloneData.calibratedRate,
       volume: 1.0,
-      lang: 'en-IN',
+      lang: cloneData.languagePreference === 'hi' ? 'hi-IN' : 'en-IN',
       isCustom: true,
       clonedData: cloneData,
     };

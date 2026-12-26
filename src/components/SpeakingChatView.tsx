@@ -50,6 +50,7 @@ interface SpeakingChatViewProps {
   onToggleBackgroundLiveListening?: () => void;
   floatingOrbEnabled?: boolean;
   onToggleFloatingOrb?: () => void;
+  isOffline?: boolean;
 }
 
 export const SpeakingChatView: React.FC<SpeakingChatViewProps> = ({
@@ -69,6 +70,7 @@ export const SpeakingChatView: React.FC<SpeakingChatViewProps> = ({
   onToggleBackgroundLiveListening,
   floatingOrbEnabled = true,
   onToggleFloatingOrb,
+  isOffline = false,
 }) => {
   const [seconds, setSeconds] = useState(0);
   const [isDark, setIsDark] = useState<boolean>(themeManager.isDark());
@@ -361,24 +363,28 @@ export const SpeakingChatView: React.FC<SpeakingChatViewProps> = ({
     .filter(Boolean)
     .join(' · ');
 
-  const phaseBadgeClass = isRecording
-    ? 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30'
+  const phaseBadgeClass = isOffline
+    ? 'bg-slate-800/80 text-slate-300 border-slate-600/40'
+    : isRecording
+    ? 'bg-cyan-500/15 text-cyan-300 border-cyan-400/35'
     : isAnalyzing
-    ? 'bg-amber-500/15 text-amber-500 border-amber-500/30'
+    ? 'bg-blue-500/15 text-blue-300 border-blue-400/35'
     : isExecuting
-    ? 'bg-blue-500/15 text-blue-500 border-blue-500/30'
+    ? 'bg-sky-500/20 text-sky-200 border-sky-400/40'
     : isSpeaking
-    ? 'bg-cyan-500/15 text-cyan-500 border-cyan-500/30'
+    ? 'bg-cyan-500/18 text-cyan-200 border-cyan-400/40'
     : isPaused
-    ? 'bg-rose-500/15 text-rose-500 border-rose-500/30'
+    ? 'bg-slate-800/80 text-blue-200 border-blue-400/25'
     : isDark
-    ? 'bg-white/[0.06] text-zinc-300 border-white/10'
-    : 'bg-zinc-100 text-zinc-700 border-zinc-200';
+    ? 'bg-sky-500/10 text-sky-200 border-sky-400/20'
+    : 'bg-blue-50 text-blue-700 border-blue-200';
 
   return (
     <div
-      className={`fixed inset-0 z-40 flex flex-col justify-between p-4 sm:p-6 select-none animate-fade-in font-sans transition-colors overflow-hidden ${
-        isDark ? 'bg-[#0d0d0d] text-zinc-100' : 'bg-white text-zinc-900'
+      className={`fixed inset-0 z-40 flex flex-col justify-between pt-[calc(env(safe-area-inset-top,0px)+1rem)] pb-[calc(env(safe-area-inset-bottom,0px)+1rem)] px-4 sm:px-6 select-none animate-fade-in font-sans transition-colors overflow-hidden ${
+        isDark
+          ? 'bg-[radial-gradient(circle_at_50%_38%,#0d2247_0%,#050d20_48%,#030712_100%)] text-slate-100'
+          : 'bg-[radial-gradient(circle_at_50%_35%,#e0edff_0%,#f2f6fd_55%,#f8fafc_100%)] text-slate-900'
       }`}
     >
       {/* Top Bar */}
@@ -390,8 +396,8 @@ export const SpeakingChatView: React.FC<SpeakingChatViewProps> = ({
           }}
           className={`w-11 h-11 rounded-xl flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
             isDark
-              ? 'text-zinc-300 hover:text-white hover:bg-white/[0.06]'
-              : 'text-zinc-600 hover:text-zinc-950 hover:bg-zinc-100'
+              ? 'text-slate-300 hover:text-white hover:bg-sky-400/10'
+              : 'text-slate-600 hover:text-blue-700 hover:bg-blue-50'
           }`}
           aria-label="Back to Chat"
           title="Stop & Back to Chat"
@@ -401,11 +407,13 @@ export const SpeakingChatView: React.FC<SpeakingChatViewProps> = ({
 
         <div className="flex flex-col items-center min-w-0">
           <div className="flex items-center gap-2">
-            <span className="text-sm font-semibold tracking-tight">JARVIS Live</span>
+            <span className="text-sm font-semibold tracking-[0.12em] uppercase">JARVIS Live</span>
             <span
               className={`px-2 py-0.5 rounded-full text-[11px] font-medium border font-mono tabular-nums ${phaseBadgeClass}`}
             >
-              {isRecording
+              {isOffline
+                ? 'Offline'
+                : isRecording
                 ? `Listening · ${formatTimer(seconds)}`
                 : isAnalyzing
                 ? 'Thinking'
@@ -418,7 +426,7 @@ export const SpeakingChatView: React.FC<SpeakingChatViewProps> = ({
                 : 'Ready'}
             </span>
           </div>
-          <span className={`text-[10px] mt-0.5 truncate max-w-[260px] ${isDark ? 'text-zinc-500' : 'text-zinc-400'}`}>
+          <span className={`text-[11px] mt-0.5 truncate max-w-[260px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
             {isSpeaking
               ? 'Speaking · Tap orb or mic to interrupt'
               : contextLabel
@@ -434,25 +442,25 @@ export const SpeakingChatView: React.FC<SpeakingChatViewProps> = ({
           onClick={() => {
             onClose();
           }}
-          className="px-3 h-9 rounded-xl text-xs font-medium bg-rose-500/12 text-rose-500 hover:bg-rose-500/20 border border-rose-500/25 cursor-pointer shrink-0"
+          className="px-3.5 h-9 rounded-xl text-xs font-medium bg-rose-500/15 text-rose-300 hover:bg-rose-500/25 border border-rose-400/30 cursor-pointer shrink-0 transition-colors"
           title="Stop Live Mode"
         >
           Stop
         </button>
       </header>
 
-      {/* Permission & Accessibility Status Strip */}
-      <div className="max-w-lg mx-auto w-full flex flex-wrap items-center justify-center gap-2 mt-2">
+      {/* Subtle Permission & Background Controls */}
+      <div className="max-w-lg mx-auto w-full flex flex-wrap items-center justify-center gap-1.5 mt-2">
         <button
           type="button"
           onClick={onRequestPermissions}
           className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] border cursor-pointer transition-colors ${
             hasMic
               ? isDark
-                ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-400'
-                : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                ? 'bg-sky-500/10 border-sky-400/25 text-sky-300'
+                : 'bg-blue-50 border-blue-200 text-blue-700'
               : isDark
-              ? 'bg-rose-500/10 border-rose-500/25 text-rose-400'
+              ? 'bg-rose-500/10 border-rose-400/30 text-rose-300'
               : 'bg-rose-50 border-rose-200 text-rose-700'
           }`}
         >
@@ -466,11 +474,11 @@ export const SpeakingChatView: React.FC<SpeakingChatViewProps> = ({
           className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] border cursor-pointer transition-colors ${
             hasAccessibility
               ? isDark
-                ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-400'
-                : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                ? 'bg-cyan-500/10 border-cyan-400/25 text-cyan-300'
+                : 'bg-sky-50 border-sky-200 text-sky-700'
               : isDark
-              ? 'bg-white/[0.05] border-white/10 text-zinc-400 hover:bg-white/[0.08]'
-              : 'bg-zinc-100 border-zinc-200 text-zinc-600 hover:bg-zinc-200/70'
+              ? 'bg-slate-900/60 border-white/10 text-slate-400 hover:bg-slate-800/80'
+              : 'bg-slate-100 border-slate-200 text-slate-600 hover:bg-slate-200/70'
           }`}
           title={
             hasAccessibility
@@ -500,11 +508,11 @@ export const SpeakingChatView: React.FC<SpeakingChatViewProps> = ({
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] border cursor-pointer transition-colors ${
               backgroundLiveListeningEnabled
                 ? isDark
-                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
-                  : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                  ? 'bg-blue-500/12 border-blue-400/30 text-blue-300'
+                  : 'bg-blue-50 border-blue-200 text-blue-700'
                 : isDark
-                ? 'bg-rose-500/10 border-rose-500/25 text-rose-300'
-                : 'bg-rose-50 border-rose-200 text-rose-700'
+                ? 'bg-slate-900/60 border-white/10 text-slate-400'
+                : 'bg-slate-100 border-slate-200 text-slate-600'
             }`}
             title={
               backgroundLiveListeningEnabled
@@ -531,11 +539,11 @@ export const SpeakingChatView: React.FC<SpeakingChatViewProps> = ({
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] border cursor-pointer transition-colors ${
               floatingOrbEnabled
                 ? isDark
-                  ? 'bg-[#10a37f]/10 border-[#10a37f]/30 text-[#10a37f]'
-                  : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                  ? 'bg-cyan-500/10 border-cyan-400/30 text-cyan-300'
+                  : 'bg-sky-50 border-sky-200 text-sky-700'
                 : isDark
-                ? 'bg-zinc-800/80 border-white/10 text-zinc-400'
-                : 'bg-zinc-100 border-zinc-200 text-zinc-600'
+                ? 'bg-slate-900/60 border-white/10 text-slate-400'
+                : 'bg-slate-100 border-slate-200 text-slate-600'
             }`}
             title={
               floatingOrbEnabled
@@ -550,7 +558,7 @@ export const SpeakingChatView: React.FC<SpeakingChatViewProps> = ({
       </div>
 
       {voiceNotice && (
-        <div className="max-w-lg mx-auto w-full mt-2 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex flex-wrap items-center justify-between gap-2">
+        <div className="max-w-lg mx-auto w-full mt-2 px-3.5 py-2.5 rounded-2xl bg-amber-500/10 border border-amber-400/30 text-amber-200 text-xs flex flex-wrap items-center justify-between gap-2 backdrop-blur-sm">
           <span className="leading-snug flex-1 min-w-[180px]">{voiceNotice}</span>
           <div className="flex items-center gap-1.5 shrink-0">
             <button
@@ -563,7 +571,7 @@ export const SpeakingChatView: React.FC<SpeakingChatViewProps> = ({
                   void voiceManager.speak(speakText || statusText);
                 }
               }}
-              className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 font-medium cursor-pointer"
+              className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-100 font-medium cursor-pointer"
             >
               Retry Voice
             </button>
@@ -571,21 +579,22 @@ export const SpeakingChatView: React.FC<SpeakingChatViewProps> = ({
         </div>
       )}
 
-      {/* Center Acoustic Voice Stage */}
+      {/* Center 3D Liquid-Glass Acoustic Voice Stage */}
       <div className="flex-1 flex flex-col items-center justify-center text-center my-auto px-2 max-w-lg mx-auto w-full overflow-y-auto py-3 gap-4">
         <AIOrb
           state={effectiveOrbState}
           audioLevel={audioLevel}
           onClick={handleMicControlClick}
           variant="speaking"
+          isOffline={isOffline}
         />
 
         {liveSnap.currentCommand && (
           <div
             className={`px-3 py-1 rounded-full text-[11px] border max-w-full truncate ${
               isDark
-                ? 'bg-[#171717] border-white/10 text-zinc-300'
-                : 'bg-zinc-100 border-zinc-200 text-zinc-700'
+                ? 'bg-[#0b162d]/80 border-sky-400/20 text-sky-200'
+                : 'bg-white border-blue-200 text-slate-700'
             }`}
           >
             Command: <span className="font-medium">{liveSnap.currentCommand}</span>
@@ -595,13 +604,13 @@ export const SpeakingChatView: React.FC<SpeakingChatViewProps> = ({
         {/* Confirmation Gate Banner (WhatsApp Draft / Sensitive Actions) */}
         {liveSnap.pendingConfirmation && (
           <div
-            className={`w-full max-w-md rounded-2xl border p-3 text-left space-y-2 ${
+            className={`w-full max-w-md rounded-2xl border p-3.5 text-left space-y-2 backdrop-blur-md ${
               isDark
-                ? 'bg-[#171717] border-amber-500/35 text-zinc-100'
-                : 'bg-amber-50 border-amber-200 text-zinc-900'
+                ? 'bg-[#0b162d]/90 border-amber-400/35 text-slate-100'
+                : 'bg-amber-50 border-amber-200 text-slate-900'
             }`}
           >
-            <div className="text-xs font-semibold text-amber-500">
+            <div className="text-xs font-semibold text-amber-400">
               Confirmation Required Before Sending
             </div>
             <p className="text-xs leading-relaxed opacity-90">
@@ -611,7 +620,7 @@ export const SpeakingChatView: React.FC<SpeakingChatViewProps> = ({
               <button
                 type="button"
                 onClick={() => handleSendPrompt('Haan bhej do', false)}
-                className="px-3 py-1.5 rounded-xl text-xs font-medium bg-[#10a37f] hover:bg-[#0e906f] text-white inline-flex items-center gap-1 cursor-pointer"
+                className="px-3.5 py-1.5 rounded-xl text-xs font-medium bg-gradient-to-r from-blue-600 to-sky-500 text-white inline-flex items-center gap-1 cursor-pointer shadow-md"
               >
                 <Check className="w-3.5 h-3.5" />
                 <span>Haan bhej do</span>
@@ -621,8 +630,8 @@ export const SpeakingChatView: React.FC<SpeakingChatViewProps> = ({
                 onClick={() => handleSendPrompt('Cancel', false)}
                 className={`px-3 py-1.5 rounded-xl text-xs font-medium border cursor-pointer ${
                   isDark
-                    ? 'border-white/10 text-zinc-300 hover:bg-white/10'
-                    : 'border-zinc-300 text-zinc-700 hover:bg-zinc-200'
+                    ? 'border-white/15 text-slate-300 hover:bg-white/10'
+                    : 'border-slate-300 text-slate-700 hover:bg-slate-200'
                 }`}
               >
                 Cancel
@@ -631,12 +640,12 @@ export const SpeakingChatView: React.FC<SpeakingChatViewProps> = ({
           </div>
         )}
 
-        {/* Quiet Live Transcript & Response Display */}
+        {/* Live Transcript & Response Display */}
         <div className="w-full space-y-2.5 text-center">
           {(transcriptText || liveSnap.liveTranscript) && (
             <p
               className={`text-[15px] font-medium leading-relaxed px-3 ${
-                isDark ? 'text-white' : 'text-zinc-950'
+                isDark ? 'text-white' : 'text-slate-950'
               }`}
             >
               “{transcriptText || liveSnap.liveTranscript}”
@@ -646,7 +655,7 @@ export const SpeakingChatView: React.FC<SpeakingChatViewProps> = ({
           <div className="flex items-start justify-center gap-2.5 px-3">
             <p
               className={`text-sm leading-relaxed max-w-md max-h-36 overflow-y-auto select-text ${
-                isDark ? 'text-zinc-400' : 'text-zinc-600'
+                isDark ? 'text-slate-300/85' : 'text-slate-600'
               }`}
             >
               {statusText || 'Ready in Hindi, Hinglish & English. Speak naturally.'}
@@ -666,10 +675,10 @@ export const SpeakingChatView: React.FC<SpeakingChatViewProps> = ({
                   }}
                   className={`min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
                     isSpeaking
-                      ? 'bg-rose-500/15 text-rose-500'
+                      ? 'bg-cyan-500/20 text-cyan-300'
                       : isDark
-                      ? 'text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.06]'
-                      : 'text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100'
+                      ? 'text-slate-300 hover:text-sky-300 hover:bg-sky-400/10'
+                      : 'text-slate-500 hover:text-blue-700 hover:bg-blue-50'
                   }`}
                   title={isSpeaking ? 'Stop speaking' : 'Speak response aloud'}
                   aria-label={isSpeaking ? 'Stop speaking' : 'Speak response aloud'}
@@ -690,8 +699,8 @@ export const SpeakingChatView: React.FC<SpeakingChatViewProps> = ({
                     }}
                     className={`min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
                       isDark
-                        ? 'text-zinc-400 hover:text-emerald-400 hover:bg-white/[0.06]'
-                        : 'text-zinc-500 hover:text-emerald-700 hover:bg-zinc-100'
+                        ? 'text-slate-300 hover:text-sky-300 hover:bg-sky-400/10'
+                        : 'text-slate-500 hover:text-blue-700 hover:bg-blue-50'
                     }`}
                     title="Replay last spoken response"
                     aria-label="Replay last spoken response"
@@ -707,10 +716,10 @@ export const SpeakingChatView: React.FC<SpeakingChatViewProps> = ({
         {/* Attached Photo Preview if present */}
         {localPhoto && (
           <div
-            className={`inline-flex items-center gap-3 p-2 pr-3 rounded-2xl border animate-fade-in ${
+            className={`inline-flex items-center gap-3 p-2 pr-3 rounded-2xl border animate-fade-in backdrop-blur-md ${
               isDark
-                ? 'bg-[#171717] border-white/10'
-                : 'bg-zinc-100 border-zinc-200'
+                ? 'bg-[#0b162d]/85 border-sky-400/20'
+                : 'bg-white border-blue-200'
             }`}
           >
             <img
@@ -725,7 +734,7 @@ export const SpeakingChatView: React.FC<SpeakingChatViewProps> = ({
               </span>
               <span
                 className={`text-[11px] ${
-                  isDark ? 'text-zinc-400' : 'text-zinc-500'
+                  isDark ? 'text-slate-400' : 'text-slate-500'
                 }`}
               >
                 Attached photo
@@ -734,7 +743,7 @@ export const SpeakingChatView: React.FC<SpeakingChatViewProps> = ({
             <button
               type="button"
               onClick={() => handleSendPrompt()}
-              className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#10a37f] hover:bg-[#0e906f] text-white text-xs font-medium flex items-center gap-1 cursor-pointer"
+              className="min-h-[36px] px-3 py-1.5 rounded-xl liquid-send-btn text-white text-xs font-medium flex items-center gap-1 cursor-pointer"
             >
               <Send className="w-3.5 h-3.5" />
               <span>Send</span>
@@ -744,8 +753,8 @@ export const SpeakingChatView: React.FC<SpeakingChatViewProps> = ({
               onClick={handleRemovePhoto}
               className={`min-w-[36px] min-h-[36px] rounded-xl flex items-center justify-center cursor-pointer ${
                 isDark
-                  ? 'text-zinc-400 hover:text-white hover:bg-white/10'
-                  : 'text-zinc-500 hover:text-zinc-900 hover:bg-zinc-200'
+                  ? 'text-slate-400 hover:text-white hover:bg-white/10'
+                  : 'text-slate-500 hover:text-slate-900 hover:bg-slate-200'
               }`}
               title="Remove photo"
             >
@@ -756,16 +765,16 @@ export const SpeakingChatView: React.FC<SpeakingChatViewProps> = ({
       </div>
 
       {/* Bottom Ergonomic Voice Controls */}
-      <footer className="w-full flex items-center justify-center gap-5 pb-4 pt-2 max-w-md mx-auto">
+      <footer className="w-full flex items-center justify-center gap-6 pb-2 pt-3 max-w-md mx-auto">
         <button
           type="button"
           onClick={handlePauseResume}
-          className={`w-12 h-12 rounded-full border flex items-center justify-center transition-colors cursor-pointer ${
+          className={`w-13 h-13 rounded-full border flex items-center justify-center transition-all cursor-pointer ${
             liveSnap.paused
-              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-500'
+              ? 'bg-sky-500/20 border-sky-400/50 text-sky-300 shadow-[0_0_20px_rgba(56,189,248,0.22)]'
               : isDark
-              ? 'bg-[#171717] border-white/10 text-zinc-300 hover:text-white hover:bg-[#212121]'
-              : 'bg-zinc-100 border-zinc-200 text-zinc-700 hover:bg-zinc-200'
+              ? 'liquid-circle-btn text-slate-200'
+              : 'bg-white border-blue-200 text-slate-700 hover:bg-blue-50'
           }`}
           title={liveSnap.paused ? 'Resume Live Listening' : 'Pause Live Listening'}
           aria-label={liveSnap.paused ? 'Resume Live Listening' : 'Pause Live Listening'}
@@ -776,10 +785,10 @@ export const SpeakingChatView: React.FC<SpeakingChatViewProps> = ({
         <button
           type="button"
           onClick={handleMicControlClick}
-          className={`w-16 h-16 rounded-full flex items-center justify-center text-white transition-all duration-150 cursor-pointer active:scale-95 ${
+          className={`w-[72px] h-[72px] rounded-full flex items-center justify-center text-white transition-all duration-150 cursor-pointer active:scale-95 border ${
             isRecording
-              ? 'bg-rose-600 hover:bg-rose-500'
-              : 'bg-[#10a37f] hover:bg-[#0e906f]'
+              ? 'bg-gradient-to-br from-cyan-500 to-blue-600 border-cyan-300/60 shadow-[0_0_32px_rgba(34,211,238,0.5)] animate-liquid-record'
+              : 'bg-gradient-to-br from-blue-600 to-sky-500 border-sky-300/40 shadow-[0_0_28px_rgba(37,99,235,0.45)] hover:brightness-110'
           }`}
           title={
             liveSnap.paused
@@ -809,12 +818,12 @@ export const SpeakingChatView: React.FC<SpeakingChatViewProps> = ({
               onClose();
             }
           }}
-          className={`w-12 h-12 rounded-full border flex items-center justify-center transition-colors cursor-pointer ${
+          className={`w-13 h-13 rounded-full border flex items-center justify-center transition-all cursor-pointer ${
             transcriptText.trim() || localPhoto
-              ? 'bg-[#10a37f] border-[#10a37f] text-white'
+              ? 'liquid-send-btn'
               : isDark
-              ? 'bg-[#171717] border-white/10 text-zinc-300 hover:text-white hover:bg-[#212121]'
-              : 'bg-zinc-100 border-zinc-200 text-zinc-700 hover:bg-zinc-200'
+              ? 'liquid-circle-btn text-slate-200'
+              : 'bg-white border-blue-200 text-slate-700 hover:bg-blue-50'
           }`}
           title={transcriptText.trim() || localPhoto ? 'Send Now' : 'Stop Live Mode'}
           aria-label={transcriptText.trim() || localPhoto ? 'Send Now' : 'Stop Live Mode'}
