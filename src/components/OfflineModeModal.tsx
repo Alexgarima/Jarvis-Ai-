@@ -46,7 +46,13 @@ export const OfflineModeModal: React.FC<OfflineModeModalProps> = ({
   const [llmUrlInput, setLlmUrlInput] = useState(snap.localLlmUrl);
   const [llmStatus, setLlmStatus] = useState<{ ok?: boolean; msg: string } | null>(null);
   const [probingLlm, setProbingLlm] = useState(false);
-  const [downloadUrls, setDownloadUrls] = useState<Record<string, string>>({});
+  const [downloadUrls, setDownloadUrls] = useState<Record<string, string>>(() => {
+    const init: Record<string, string> = {};
+    for (const m of offlineAIManager.getModelCatalog()) {
+      if (m.defaultDownloadUrl) init[m.id] = m.defaultDownloadUrl;
+    }
+    return init;
+  });
   const [modelStates, setModelStates] = useState<Record<string, LocalModelRuntimeState>>({});
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -65,6 +71,13 @@ export const OfflineModeModal: React.FC<OfflineModeModalProps> = ({
     const unsub = offlineAIManager.subscribe((next) => {
       setSnap(next);
       refreshModelStates();
+    });
+    setDownloadUrls((prev) => {
+      const next = { ...prev };
+      for (const m of offlineAIManager.getModelCatalog()) {
+        if (!next[m.id] && m.defaultDownloadUrl) next[m.id] = m.defaultDownloadUrl;
+      }
+      return next;
     });
     setNotes(offlineAIManager.getNotes());
     setLlmUrlInput(offlineAIManager.getSnapshot().localLlmUrl);
@@ -109,9 +122,10 @@ export const OfflineModeModal: React.FC<OfflineModeModalProps> = ({
 
   const handleDownloadModel = async (modelId: string) => {
     soundEffects.play('click');
-    const url = (downloadUrls[modelId] || '').trim();
+    const spec = catalog.find((m) => m.id === modelId);
+    const url = (downloadUrls[modelId] || spec?.defaultDownloadUrl || '').trim();
     if (!url) {
-      setActionNotice('Is model ki real HTTPS download URL (.gguf / .task) paste karein — app bina permission ke koi bada model auto-download nahi karti.');
+      setActionNotice('Is model ki real HTTPS download URL (.gguf / .task) paste karein.');
       return;
     }
     setActionNotice(null);
@@ -123,6 +137,17 @@ export const OfflineModeModal: React.FC<OfflineModeModalProps> = ({
       setActionNotice('Model weights locally saved to device storage (IndexedDB).');
     } else if (res.error) {
       setActionNotice(res.error);
+    }
+  };
+
+  const handleCopyTermuxCmd = () => {
+    soundEffects.play('confirm');
+    const cmd = 'llama-server -hf Qwen/Qwen2.5-0.5B-Instruct-GGUF:Q4_K_M --host 127.0.0.1 --port 8080 -c 1024';
+    try {
+      void navigator.clipboard?.writeText(cmd);
+      setActionNotice('Termux command copy ho gaya! Run karke upar http://127.0.0.1:8080 Test karein.');
+    } catch {
+      setActionNotice(cmd);
     }
   };
 
@@ -436,6 +461,13 @@ export const OfflineModeModal: React.FC<OfflineModeModalProps> = ({
                     {llmStatus.msg}
                   </p>
                 )}
+                <button
+                  type="button"
+                  onClick={handleCopyTermuxCmd}
+                  className={`text-[11px] underline underline-offset-2 cursor-pointer ${isDark ? 'text-sky-300 hover:text-sky-200' : 'text-blue-700'}`}
+                >
+                  Copy Termux 1-line llama-server command (Qwen2.5 0.5B)
+                </button>
               </div>
 
               {/* Model Catalog */}
@@ -519,28 +551,52 @@ export const OfflineModeModal: React.FC<OfflineModeModalProps> = ({
                       )}
 
                       {model.id !== 'builtin-engine' && !isInstalled && !isDownloading && (
-                        <div className="flex flex-col sm:flex-row gap-2 pt-1">
-                          <input
-                            type="url"
-                            value={downloadUrls[model.id] || ''}
-                            onChange={(e) =>
-                              setDownloadUrls((prev) => ({ ...prev, [model.id]: e.target.value }))
-                            }
-                            placeholder="Paste HTTPS .gguf / .task URL to download"
-                            className={`flex-1 min-h-[36px] px-3 rounded-lg border text-[11px] outline-none ${
-                              isDark
-                                ? 'bg-[#071126] border-sky-400/18 text-slate-100 placeholder-slate-500'
-                                : 'bg-white border-blue-200 text-slate-900'
-                            }`}
-                          />
-                          <button
-                            type="button"
-                            onClick={() => void handleDownloadModel(model.id)}
-                            className="liquid-send-btn min-h-[36px] px-3 rounded-lg text-white text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                            <span>Download</span>
-                          </button>
+                        <div className="space-y-2 pt-1">
+                          <div className="flex flex-col sm:flex-row gap-2">
+                            <input
+                              type="url"
+                              value={downloadUrls[model.id] ?? model.defaultDownloadUrl ?? ''}
+                              onChange={(e) =>
+                                setDownloadUrls((prev) => ({ ...prev, [model.id]: e.target.value }))
+                              }
+                              placeholder="Paste HTTPS .gguf / .task URL to download"
+                              className={`flex-1 min-h-[36px] px-3 rounded-lg border text-[11px] outline-none ${
+                                isDark
+                                  ? 'bg-[#071126] border-sky-400/18 text-slate-100 placeholder-slate-500'
+                                  : 'bg-white border-blue-200 text-slate-900'
+                              }`}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => void handleDownloadModel(model.id)}
+                              className="liquid-send-btn min-h-[36px] px-3 rounded-lg text-white text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              <span>Download</span>
+                            </button>
+                          </div>
+                          {(downloadUrls[model.id] || model.defaultDownloadUrl) && (
+                            <div className="flex items-center justify-between gap-2 text-[11px]">
+                              <span className={textMuted}>
+                                Verified Hugging Face direct link pre-filled
+                              </span>
+                              <a
+                                href={offlineAIManager.normalizeModelDownloadUrl(
+                                  downloadUrls[model.id] || model.defaultDownloadUrl || ''
+                                )}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-sky-300 hover:text-sky-200 underline underline-offset-2 shrink-0"
+                              >
+                                Direct Download
+                              </a>
+                            </div>
+                          )}
+                          {st.status === 'error' && st.errorMessage && (
+                            <p className="text-[11px] text-rose-300 bg-rose-500/10 border border-rose-400/25 rounded-lg px-2.5 py-2 leading-snug">
+                              {st.errorMessage}
+                            </p>
+                          )}
                         </div>
                       )}
 

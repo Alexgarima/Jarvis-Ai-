@@ -255,7 +255,7 @@ export function classifyApiFailure(input: {
       message: msg || 'Authentication or API configuration failed',
       userMessageHi: isMissingKey
         ? 'AI Server par Gemini API key (GEMINI_API_KEY) configured nahi hai, isliye online AI jawab abhi uplabdh nahi hai.'
-        : 'AI Studio ki default URL (ais-pre...) browser auth-gate ke peeche locked hai (HTTP 302), isliye APK direct connect nahi kar pa rahi. Public Cloud Run / Render / Cloudflare Tunnel URL daalein ya Phone Voice Backup ON karein.',
+        : 'AI Studio ki default URL (ais-pre...) browser auth-gate ke peeche locked hai (HTTP 302), isliye APK direct connect nahi kar pa rahi. Online AI aur original JARVIS voice ke liye public Cloud Run / Render / Cloudflare Tunnel HTTPS URL daalein.',
       retryable: false,
     };
   }

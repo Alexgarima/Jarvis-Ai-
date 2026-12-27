@@ -8,10 +8,54 @@ import { speechManager } from './SpeechManager';
 
 const VOICE_DB_NAME = 'jarvis_voice_studio_v1';
 const VOICE_DB_STORE = 'samples';
+const CLONE_CACHE_DB_NAME = 'jarvis_cloned_audio_cache_v1';
+const CLONE_CACHE_DB_STORE = 'clips';
+const MAX_CACHED_CLIPS = 120;
 const CLONE_SERVER_URL_KEY = 'jarvis_voice_clone_server_url_v1';
 const CLONE_ENGINE_PREF_KEY = 'jarvis_voice_clone_engine_pref_v1';
 const CLONE_LANG_PREF_KEY = 'jarvis_voice_clone_lang_pref_v1';
 const CLONE_CONSENT_KEY = 'jarvis_voice_clone_consent_v1';
+
+export const LOCAL_CLONE_SERVER_URL = 'http://127.0.0.1:8020';
+
+export interface OfflineClonePackPhrase {
+  id: string;
+  text: string;
+  lang: 'hi' | 'hinglish' | 'en';
+}
+
+export const OFFLINE_CLONE_PACK_PHRASES: OfflineClonePackPhrase[] = [
+  { id: 'greet_hi', text: 'नमस्ते, मैं जार्विस हूँ। बताइए, मैं आपकी क्या मदद करूँ?', lang: 'hi' },
+  { id: 'greet_hinglish', text: 'Hello! Main Jarvis hoon, batao kya kaam hai?', lang: 'hinglish' },
+  { id: 'greet_en', text: 'Hello! I am Jarvis, ready whenever you need me.', lang: 'en' },
+  { id: 'offline_on', text: 'Internet band hai, lekin main offline mode mein ready hoon.', lang: 'hinglish' },
+  { id: 'online_back', text: 'Internet wapas aa gaya hai. Main ab online mode mein hoon.', lang: 'hinglish' },
+  { id: 'ready_short', text: 'Ji, main sun raha hoon.', lang: 'hinglish' },
+  { id: 'done_short', text: 'Ho gaya.', lang: 'hinglish' },
+  { id: 'note_saved', text: 'Aapka note device par save kar liya gaya hai.', lang: 'hinglish' },
+  { id: 'reminder_set', text: 'Aapka reminder set kar diya gaya hai.', lang: 'hinglish' },
+  { id: 'app_opening', text: 'App khol raha hoon.', lang: 'hinglish' },
+  { id: 'not_found', text: 'Maaf kijiye, yeh jaankari offline uplabdh nahi hai.', lang: 'hinglish' },
+  { id: 'thanks_reply', text: 'Koi baat nahi, main hamesha madad ke liye ready hoon.', lang: 'hinglish' },
+  { id: 'bye_reply', text: 'Theek hai, phir milte hain. Apna dhyan rakhna.', lang: 'hinglish' },
+  { id: 'offline_en', text: 'Offline mode is active. I can still help with notes, math, time, and apps.', lang: 'en' },
+  { id: 'hi_ready', text: 'जी, मैं आपकी बात सुन रहा हूँ।', lang: 'hi' },
+  { id: 'hi_done', text: 'काम पूरा हो गया है।', lang: 'hi' },
+];
+
+export interface CachedClonedAudioRecord {
+  key: string;
+  normalizedText: string;
+  language: 'hi' | 'hinglish' | 'en';
+  sampleId: string;
+  audioBase64: string;
+  mimeType: string;
+  engineName: string;
+  sizeBytes: number;
+  isPackPhrase: boolean;
+  createdAt: number;
+  lastUsedAt: number;
+}
 
 export interface VoiceSampleRecord {
   id: string;
@@ -165,6 +209,97 @@ export function detectSpeechLanguage(text: string): 'hi' | 'hinglish' | 'en' {
   return 'en';
 }
 
+export function isLocalOrPrivateCloneUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.toLowerCase();
+    if (host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]') {
+      return true;
+    }
+    if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+    if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+    const m172 = host.match(/^172\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/);
+    if (m172) {
+      const second = Number(m172[1]);
+      if (second >= 16 && second <= 31) return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export function validateCloneServerUrl(url: string): { ok: boolean; cleaned?: string; error?: string } {
+  const cleaned = url.trim().replace(/\/+$/, '');
+  if (!cleaned) return { ok: true, cleaned: '' };
+  try {
+    const parsed = new URL(cleaned);
+    if (parsed.protocol === 'https:') {
+      return { ok: true, cleaned };
+    }
+    if (parsed.protocol === 'http:' && isLocalOrPrivateCloneUrl(cleaned)) {
+      return { ok: true, cleaned };
+    }
+    if (parsed.protocol === 'http:') {
+      return {
+        ok: false,
+        error: 'Security ke liye public server https:// hona chahiye. Local http:// sirf 127.0.0.1 / localhost / LAN (192.168.x.x) ke liye allowed hai.',
+      };
+    }
+    return { ok: false, error: 'URL https:// ya local http://127.0.0.1:8020 hona chahiye.' };
+  } catch {
+    return { ok: false, error: 'Valid cloning server URL daalein (e.g. http://127.0.0.1:8020 ya https://...).' };
+  }
+}
+
+export function normalizeCloneCacheText(text: string): string {
+  return (text || '')
+    .toLowerCase()
+    .replace(/[\u2018\u2019'".,!?;:()\[\]{}\-—–/\\]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function buildCloneCacheKey(
+  text: string,
+  language: 'hi' | 'hinglish' | 'en',
+  sampleId: string = 'default'
+): string {
+  return `${sampleId}::${language}::${normalizeCloneCacheText(text)}`;
+}
+
+/**
+ * Picks the highest-quality reference sample for zero-shot cloning:
+ * prefers 6–18s duration, healthy RMS (0.015–0.35), and real mic recordings.
+ */
+export function pickBestReferenceSample(samples: VoiceSampleRecord[]): VoiceSampleRecord | null {
+  const withAudio = (samples || []).filter((s) => Boolean(s.audioDataUrl));
+  if (withAudio.length === 0) return null;
+
+  let best = withAudio[0];
+  let bestScore = -1;
+  for (const s of withAudio) {
+    let score = 0;
+    const dur = Number(s.durationSec || 0);
+    if (dur >= 6 && dur <= 18) score += 50;
+    else if (dur >= 4 && dur <= 25) score += 35;
+    else if (dur >= 2) score += 15;
+
+    const rms = typeof s.avgRms === 'number' ? s.avgRms : 0;
+    if (rms >= 0.015 && rms <= 0.35) score += 30;
+    else if (rms > 0.005 && rms < 0.5) score += 12;
+
+    if (s.source === 'microphone') score += 10;
+    if (s.sizeBytes >= 16000) score += 5;
+
+    if (score > bestScore || (score === bestScore && s.createdAt > best.createdAt)) {
+      bestScore = score;
+      best = s;
+    }
+  }
+  return best;
+}
+
 function openVoiceDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
@@ -180,6 +315,24 @@ function openVoiceDb(): Promise<IDBDatabase> {
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error || new Error('Failed to open private voice sample store.'));
+  });
+}
+
+function openCloneCacheDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB unavailable on this device.'));
+      return;
+    }
+    const req = indexedDB.open(CLONE_CACHE_DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(CLONE_CACHE_DB_STORE)) {
+        db.createObjectStore(CLONE_CACHE_DB_STORE, { keyPath: 'key' });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('Failed to open offline cloned audio cache.'));
   });
 }
 
@@ -207,7 +360,11 @@ class VoiceCloneManager {
   }
 
   public setCloneServerUrl(url: string): { ok: boolean; error?: string } {
-    const cleaned = url.trim().replace(/\/+$/, '');
+    const check = validateCloneServerUrl(url);
+    if (!check.ok) {
+      return { ok: false, error: check.error };
+    }
+    const cleaned = check.cleaned || '';
     if (!cleaned) {
       if (typeof window !== 'undefined') {
         try {
@@ -215,14 +372,6 @@ class VoiceCloneManager {
         } catch {}
       }
       return { ok: true };
-    }
-    try {
-      const parsed = new URL(cleaned);
-      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-        return { ok: false, error: 'URL https:// ya local http:// se shuru hona chahiye.' };
-      }
-    } catch {
-      return { ok: false, error: 'Valid cloning server URL daalein.' };
     }
     if (typeof window !== 'undefined') {
       try {
@@ -356,6 +505,7 @@ class VoiceCloneManager {
   public async clearAllSamplesAndConsent(): Promise<void> {
     this.stopAudio();
     this.setConsentConfirmed(false);
+    await this.clearOfflineCloneCache();
     try {
       const db = await openVoiceDb();
       await new Promise<void>((resolve, reject) => {
@@ -373,6 +523,269 @@ class VoiceCloneManager {
     } catch {}
   }
 
+  // ----- Offline Cloned Audio Cache (IndexedDB) -----
+  public async getCachedClonedAudio(
+    text: string,
+    language?: VoiceLanguageOption,
+    sampleId?: string
+  ): Promise<CachedClonedAudioRecord | null> {
+    const normText = normalizeCloneCacheText(text);
+    if (!normText) return null;
+    try {
+      const resolvedLang: 'hi' | 'hinglish' | 'en' =
+        !language || language === 'auto' ? detectSpeechLanguage(text) : language;
+      const db = await openCloneCacheDb();
+      const all: CachedClonedAudioRecord[] = await new Promise((resolve) => {
+        const tx = db.transaction(CLONE_CACHE_DB_STORE, 'readonly');
+        const req = tx.objectStore(CLONE_CACHE_DB_STORE).getAll();
+        req.onsuccess = () => {
+          db.close();
+          resolve((req.result || []) as CachedClonedAudioRecord[]);
+        };
+        req.onerror = () => {
+          db.close();
+          resolve([]);
+        };
+      });
+
+      // Exact match on text + language + active sampleId first, then text + sampleId, then text alone
+      const exact = all.find(
+        (c) =>
+          c.normalizedText === normText &&
+          c.language === resolvedLang &&
+          (!sampleId || c.sampleId === sampleId)
+      );
+      if (exact) return exact;
+
+      if (sampleId) {
+        const sameSample = all.find((c) => c.normalizedText === normText && c.sampleId === sampleId);
+        if (sameSample) return sameSample;
+      }
+
+      const anyMatch = all.find((c) => c.normalizedText === normText);
+      return anyMatch || null;
+    } catch {
+      return null;
+    }
+  }
+
+  public async cacheClonedAudio(params: {
+    text: string;
+    language: 'hi' | 'hinglish' | 'en';
+    sampleId: string;
+    audioBase64: string;
+    mimeType: string;
+    engineName?: string;
+    isPackPhrase?: boolean;
+  }): Promise<void> {
+    const normalizedText = normalizeCloneCacheText(params.text);
+    if (!normalizedText || !params.audioBase64) return;
+    try {
+      const key = buildCloneCacheKey(params.text, params.language, params.sampleId);
+      const sizeBytes = Math.round((params.audioBase64.length * 3) / 4);
+      const record: CachedClonedAudioRecord = {
+        key,
+        normalizedText,
+        language: params.language,
+        sampleId: params.sampleId,
+        audioBase64: params.audioBase64,
+        mimeType: params.mimeType || 'audio/wav',
+        engineName: params.engineName || 'Offline Clone Cache',
+        sizeBytes,
+        isPackPhrase: Boolean(params.isPackPhrase),
+        createdAt: Date.now(),
+        lastUsedAt: Date.now(),
+      };
+      const db = await openCloneCacheDb();
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(CLONE_CACHE_DB_STORE, 'readwrite');
+        const store = tx.objectStore(CLONE_CACHE_DB_STORE);
+        store.put(record);
+        tx.oncomplete = () => {
+          db.close();
+          resolve();
+        };
+        tx.onerror = () => {
+          db.close();
+          reject(tx.error);
+        };
+      });
+      await this.pruneCloneCacheIfNeeded();
+    } catch {}
+  }
+
+  private async pruneCloneCacheIfNeeded(): Promise<void> {
+    try {
+      const db = await openCloneCacheDb();
+      const all: CachedClonedAudioRecord[] = await new Promise((resolve) => {
+        const tx = db.transaction(CLONE_CACHE_DB_STORE, 'readonly');
+        const req = tx.objectStore(CLONE_CACHE_DB_STORE).getAll();
+        req.onsuccess = () => {
+          db.close();
+          resolve((req.result || []) as CachedClonedAudioRecord[]);
+        };
+        req.onerror = () => {
+          db.close();
+          resolve([]);
+        };
+      });
+      if (all.length <= MAX_CACHED_CLIPS) return;
+      const evictable = all
+        .filter((c) => !c.isPackPhrase)
+        .sort((a, b) => a.lastUsedAt - b.lastUsedAt);
+      const toDelete = evictable.slice(0, Math.max(0, all.length - MAX_CACHED_CLIPS));
+      if (toDelete.length === 0) return;
+
+      const db2 = await openCloneCacheDb();
+      await new Promise<void>((resolve) => {
+        const tx = db2.transaction(CLONE_CACHE_DB_STORE, 'readwrite');
+        const store = tx.objectStore(CLONE_CACHE_DB_STORE);
+        for (const item of toDelete) {
+          store.delete(item.key);
+        }
+        tx.oncomplete = () => {
+          db2.close();
+          resolve();
+        };
+        tx.onerror = () => {
+          db2.close();
+          resolve();
+        };
+      });
+    } catch {}
+  }
+
+  public async getOfflineClonePackStats(): Promise<{
+    count: number;
+    packCount: number;
+    totalBytes: number;
+  }> {
+    try {
+      const db = await openCloneCacheDb();
+      return new Promise((resolve) => {
+        const tx = db.transaction(CLONE_CACHE_DB_STORE, 'readonly');
+        const req = tx.objectStore(CLONE_CACHE_DB_STORE).getAll();
+        req.onsuccess = () => {
+          db.close();
+          const all = (req.result || []) as CachedClonedAudioRecord[];
+          const packCount = all.filter((c) => c.isPackPhrase).length;
+          const totalBytes = all.reduce((sum, c) => sum + (c.sizeBytes || 0), 0);
+          resolve({ count: all.length, packCount, totalBytes });
+        };
+        req.onerror = () => {
+          db.close();
+          resolve({ count: 0, packCount: 0, totalBytes: 0 });
+        };
+      });
+    } catch {
+      return { count: 0, packCount: 0, totalBytes: 0 };
+    }
+  }
+
+  public async clearOfflineCloneCache(): Promise<void> {
+    try {
+      const db = await openCloneCacheDb();
+      await new Promise<void>((resolve) => {
+        const tx = db.transaction(CLONE_CACHE_DB_STORE, 'readwrite');
+        tx.objectStore(CLONE_CACHE_DB_STORE).clear();
+        tx.oncomplete = () => {
+          db.close();
+          resolve();
+        };
+        tx.onerror = () => {
+          db.close();
+          resolve();
+        };
+      });
+    } catch {}
+  }
+
+  /**
+   * Downloads genuinely synthesized cloned clips for core offline JARVIS phrases
+   * from the user's connected zero-shot cloning server into local IndexedDB.
+   * ZERO fake audio: requires consent, saved sample, and reachable clone server.
+   */
+  public async downloadOfflineClonePack(params: {
+    serverUrlOverride?: string;
+    speed?: number;
+    signal?: AbortSignal;
+    onProgress?: (done: number, total: number, currentPhrase: string) => void;
+  }): Promise<{ ok: boolean; downloaded: number; failed: number; error?: string }> {
+    const serverUrl = (params.serverUrlOverride ?? this.getCloneServerUrl()).trim().replace(/\/+$/, '');
+    const check = validateCloneServerUrl(serverUrl);
+    if (!serverUrl || !check.ok) {
+      return {
+        ok: false,
+        downloaded: 0,
+        failed: 0,
+        error: check.error || 'Pehle valid cloning server URL daalein (e.g. http://127.0.0.1:8020).',
+      };
+    }
+    if (!this.getConsentState().confirmed) {
+      return {
+        ok: false,
+        downloaded: 0,
+        failed: 0,
+        error: 'Offline voice pack download karne se pehle consent checkbox tick karein.',
+      };
+    }
+    const samples = await this.listSamples();
+    const bestSample = pickBestReferenceSample(samples);
+    if (!bestSample?.audioDataUrl) {
+      return {
+        ok: false,
+        downloaded: 0,
+        failed: 0,
+        error: 'Pehle kam se kam 1 voice sample record ya import karein.',
+      };
+    }
+
+    let downloaded = 0;
+    let failed = 0;
+    const total = OFFLINE_CLONE_PACK_PHRASES.length;
+    for (let i = 0; i < total; i++) {
+      if (params.signal?.aborted) {
+        return {
+          ok: downloaded > 0,
+          downloaded,
+          failed,
+          error: 'Download cancelled.',
+        };
+      }
+      const phrase = OFFLINE_CLONE_PACK_PHRASES[i];
+      params.onProgress?.(i, total, phrase.text);
+      const res = await this.synthesizeWithCloneServer({
+        text: phrase.text,
+        language: phrase.lang,
+        speed: params.speed ?? 1.0,
+        signal: params.signal,
+        serverUrlOverride: serverUrl,
+        useOfflineCache: false,
+        isPackPhrase: true,
+      });
+      if (res.ok && res.audioBase64) {
+        downloaded++;
+      } else {
+        failed++;
+        if (i === 0 && failed === 1 && !res.ok) {
+          return {
+            ok: false,
+            downloaded: 0,
+            failed: 1,
+            error: res.error || 'Cloning server reachable nahi hai — server start karke dobara try karein.',
+          };
+        }
+      }
+    }
+    params.onProgress?.(total, total, 'Complete');
+    return {
+      ok: downloaded > 0,
+      downloaded,
+      failed,
+      error: downloaded === 0 ? 'Koi bhi clip clone server se download nahi ho paya.' : undefined,
+    };
+  }
+
   public async probeCloneServer(overrideUrl?: string): Promise<{ ok: boolean; message: string }> {
     const url = (overrideUrl !== undefined ? overrideUrl : this.getCloneServerUrl())
       .trim()
@@ -384,11 +797,10 @@ class VoiceCloneManager {
       };
     }
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      const isLocal = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?/i.test(url);
-      if (!isLocal) {
+      if (!isLocalOrPrivateCloneUrl(url)) {
         return {
           ok: false,
-          message: 'Internet offline hai — remote cloning server reachable nahi hoga.',
+          message: 'Internet offline hai — remote cloning server reachable nahi hoga. Offline ke liye local http://127.0.0.1:8020 ya downloaded Offline Clone Pack use karein.',
         };
       }
     }
@@ -413,6 +825,8 @@ class VoiceCloneManager {
   /**
    * Optional Genuine Neural Voice Cloning synthesis via a user-configured open-source server
    * (e.g. OpenVoice v2, Chatterbox Multilingual, XTTS-v2, or IndicF5 implementing POST /synthesize).
+   * Supports BOTH online HTTPS servers and offline local loopback (http://127.0.0.1:8020 / LAN).
+   * Every genuinely synthesized clip is cached locally in IndexedDB for offline replay.
    * Never fakes cloning — if unavailable or unconsented, returns ok:false with an honest reason.
    */
   public async synthesizeWithCloneServer(params: {
@@ -420,10 +834,62 @@ class VoiceCloneManager {
     language?: VoiceLanguageOption;
     speed?: number;
     signal?: AbortSignal;
-  }): Promise<{ ok: boolean; audioBase64?: string; mimeType?: string; error?: string; engineName?: string }> {
-    const serverUrl = this.getCloneServerUrl();
-    if (!serverUrl) {
-      return { ok: false, error: 'No voice cloning server URL configured.' };
+    serverUrlOverride?: string;
+    useOfflineCache?: boolean;
+    preferCache?: boolean;
+    isPackPhrase?: boolean;
+  }): Promise<{
+    ok: boolean;
+    audioBase64?: string;
+    mimeType?: string;
+    error?: string;
+    engineName?: string;
+    fromCache?: boolean;
+  }> {
+    const chosenLang =
+      !params.language || params.language === 'auto'
+        ? detectSpeechLanguage(params.text)
+        : params.language;
+    const serverLang = chosenLang === 'hinglish' ? 'hi' : chosenLang;
+    const allowCache = params.useOfflineCache !== false;
+
+    const samples = await this.listSamples();
+    const refSample = pickBestReferenceSample(samples);
+    const activeSampleId = refSample?.id || 'default';
+
+    // 1. Check real cached cloned audio first when explicitly requested or when remote server is offline
+    const serverUrl = (params.serverUrlOverride ?? this.getCloneServerUrl()).trim().replace(/\/+$/, '');
+    const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    const remoteAndOffline = Boolean(serverUrl) && isOffline && !isLocalOrPrivateCloneUrl(serverUrl);
+
+    if (allowCache && (params.preferCache || !serverUrl || remoteAndOffline)) {
+      const hit = await this.getCachedClonedAudio(params.text, chosenLang, refSample?.id);
+      if (hit?.audioBase64) {
+        return {
+          ok: true,
+          audioBase64: hit.audioBase64,
+          mimeType: hit.mimeType || 'audio/wav',
+          engineName: `${hit.engineName} (Offline Cache)`,
+          fromCache: true,
+        };
+      }
+      if (!serverUrl) {
+        return {
+          ok: false,
+          error: 'No voice cloning server URL configured and this phrase is not in the Offline Clone Cache.',
+        };
+      }
+      if (remoteAndOffline) {
+        return {
+          ok: false,
+          error: 'Internet offline hai aur yeh phrase Offline Clone Pack mein cached nahi hai. Naye offline sentences ke liye local clone server (http://127.0.0.1:8020) chalayein.',
+        };
+      }
+    }
+
+    const urlCheck = validateCloneServerUrl(serverUrl);
+    if (!urlCheck.ok) {
+      return { ok: false, error: urlCheck.error || 'Invalid cloning server URL.' };
     }
     const consent = this.getConsentState();
     if (!consent.confirmed) {
@@ -432,8 +898,6 @@ class VoiceCloneManager {
         error: 'Voice cloning consent confirm nahi hai. Custom Voice Studio mein consent checkbox check karein.',
       };
     }
-    const samples = await this.listSamples();
-    const refSample = samples.find((s) => Boolean(s.audioDataUrl));
     if (!refSample?.audioDataUrl) {
       return {
         ok: false,
@@ -441,16 +905,10 @@ class VoiceCloneManager {
       };
     }
 
-    const chosenLang =
-      !params.language || params.language === 'auto'
-        ? detectSpeechLanguage(params.text)
-        : params.language;
-    const serverLang = chosenLang === 'hinglish' ? 'hi' : chosenLang;
-
     const controller = new AbortController();
     const onExternalAbort = () => controller.abort();
     params.signal?.addEventListener('abort', onExternalAbort, { once: true });
-    const timer = setTimeout(() => controller.abort(), 22000);
+    const timer = setTimeout(() => controller.abort(), 24000);
 
     try {
       const res = await fetch(`${serverUrl}/synthesize`, {
@@ -469,6 +927,18 @@ class VoiceCloneManager {
       });
 
       if (!res.ok) {
+        if (allowCache) {
+          const hit = await this.getCachedClonedAudio(params.text, chosenLang, refSample.id);
+          if (hit?.audioBase64) {
+            return {
+              ok: true,
+              audioBase64: hit.audioBase64,
+              mimeType: hit.mimeType || 'audio/wav',
+              engineName: `${hit.engineName} (Offline Cache)`,
+              fromCache: true,
+            };
+          }
+        }
         return {
           ok: false,
           error: `Cloning server returned HTTP ${res.status}.`,
@@ -482,30 +952,66 @@ class VoiceCloneManager {
         const comma = dataUrl.indexOf(',');
         const base64 = comma >= 0 ? dataUrl.slice(comma + 1) : '';
         if (!base64) return { ok: false, error: 'Empty audio response from cloning server.' };
+        const mimeType = blob.type || ct || 'audio/wav';
+        void this.cacheClonedAudio({
+          text: params.text,
+          language: chosenLang,
+          sampleId: activeSampleId,
+          audioBase64: base64,
+          mimeType,
+          engineName: 'Custom Clone Server',
+          isPackPhrase: params.isPackPhrase,
+        });
         return {
           ok: true,
           audioBase64: base64,
-          mimeType: blob.type || ct || 'audio/wav',
+          mimeType,
           engineName: 'Custom Clone Server',
+          fromCache: false,
         };
       }
 
       const json = await res.json();
       if (json?.audioBase64) {
+        const base64 = String(json.audioBase64);
+        const mimeType = String(json.mimeType || 'audio/wav');
+        const engineName = String(json.engine || 'Custom Clone Server');
+        void this.cacheClonedAudio({
+          text: params.text,
+          language: chosenLang,
+          sampleId: activeSampleId,
+          audioBase64: base64,
+          mimeType,
+          engineName,
+          isPackPhrase: params.isPackPhrase,
+        });
         return {
           ok: true,
-          audioBase64: String(json.audioBase64),
-          mimeType: String(json.mimeType || 'audio/wav'),
-          engineName: String(json.engine || 'Custom Clone Server'),
+          audioBase64: base64,
+          mimeType,
+          engineName,
+          fromCache: false,
         };
       }
       return { ok: false, error: String(json?.error || 'Invalid audio response from cloning server.') };
     } catch (err: any) {
+      if (allowCache) {
+        const hit = await this.getCachedClonedAudio(params.text, chosenLang, refSample.id);
+        if (hit?.audioBase64) {
+          return {
+            ok: true,
+            audioBase64: hit.audioBase64,
+            mimeType: hit.mimeType || 'audio/wav',
+            engineName: `${hit.engineName} (Offline Cache)`,
+            fromCache: true,
+          };
+        }
+      }
       return {
         ok: false,
         error:
           err?.name === 'AbortError'
-            ? 'Cloning server timed out (22s).'
+            ? 'Cloning server timed out (24s).'
             : err?.message || 'Cloning server connection failed.',
       };
     } finally {

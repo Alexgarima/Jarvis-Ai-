@@ -1693,13 +1693,15 @@ class VoiceManager {
     if (reqId !== this.speakRequestId) return false;
 
     let cached: CachedTTSAudio | null = null;
+    let isRealClonedOutput = false;
     if (
       profile.id === 'cloned-user-voice' &&
       profile.clonedData?.engineType === 'neural_clone_server' &&
-      profile.clonedData?.consentConfirmed &&
-      profile.clonedData?.cloneServerUrl
+      profile.clonedData?.consentConfirmed
     ) {
       const { voiceCloneManager, detectSpeechLanguage } = await import('./VoiceCloneManager');
+      const liveCloneUrl =
+        voiceCloneManager.getCloneServerUrl() || profile.clonedData?.cloneServerUrl || '';
       const langChoice =
         !profile.clonedData.languagePreference || profile.clonedData.languagePreference === 'auto'
           ? detectSpeechLanguage(naturalText)
@@ -1708,6 +1710,8 @@ class VoiceManager {
         text: naturalText,
         language: langChoice,
         speed: rate || 1.0,
+        serverUrlOverride: liveCloneUrl,
+        useOfflineCache: true,
       });
       if (reqId !== this.speakRequestId) return false;
       if (cloneRes.ok && cloneRes.audioBase64) {
@@ -1716,12 +1720,21 @@ class VoiceManager {
           mimeType: cloneRes.mimeType || 'audio/wav',
           isNeuralHuman: true,
         };
+        isRealClonedOutput = true;
         if (this.lastEngineNotice) {
           this.emitVoiceNotice('');
         }
       } else {
+        const offlineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
+        if (offlineNow) {
+          this.emitVoiceNotice(
+            cloneRes.error ||
+              'Offline mein yeh naya sentence cloned voice cache mein nahi hai. Offline Clone Pack download karein ya local clone server (http://127.0.0.1:8020) chalayein.'
+          );
+          return false;
+        }
         this.emitVoiceNotice(
-          `Clone server unavailable (${cloneRes.error || 'connection failed'}) — falling back to calibrated voice (NOT cloned timbre).`
+          `Clone server unavailable (${cloneRes.error || 'connection failed'}) — standard voice fallback use hui hai (cloned timbre nahi).`
         );
       }
     }
@@ -1734,10 +1747,11 @@ class VoiceManager {
     // 0. Android APK Native MediaPlayer (immune to Chromium WebView AudioContext suspension after mic capture)
     const w = window as any;
     if (w.JarvisAndroid && typeof w.JarvisAndroid.playNeuralAudioBase64 === 'function') {
-      const effectivePitch =
-        !cached.isNeuralHuman && (profile.type === 'jarvis' || profile.type === 'mohit' || profile.id === 'jarvis-default')
-          ? Math.max(0.75, Math.min(0.92, (pitch || 1.0) * 0.86))
-          : pitch;
+      const effectivePitch = isRealClonedOutput
+        ? 1.0
+        : !cached.isNeuralHuman && (profile.type === 'jarvis' || profile.type === 'mohit' || profile.id === 'jarvis-default')
+        ? Math.max(0.75, Math.min(0.92, (pitch || 1.0) * 0.86))
+        : pitch;
       const playedNatively = await this.playWithAndroidNativeNeuralPlayer(
         naturalText,
         cached.base64,
@@ -1752,10 +1766,11 @@ class VoiceManager {
     }
 
     const needsWebAudioDetune =
-      (!cached.isNeuralHuman &&
+      !isRealClonedOutput &&
+      ((!cached.isNeuralHuman &&
         (profile.type === 'jarvis' || profile.type === 'mohit' || profile.id === 'jarvis-default')) ||
-      (profile.type === 'clone' && Math.abs((pitch || 1.0) - 1.0) > 0.04) ||
-      Math.abs((pitch || 1.0) - 1.0) > 0.04;
+        (profile.type === 'clone' && Math.abs((pitch || 1.0) - 1.0) > 0.04) ||
+        Math.abs((pitch || 1.0) - 1.0) > 0.04);
 
     if (!needsWebAudioDetune) {
       // 1. Prefer HTMLAudioElement (Blob ObjectURL) on Web/Mobile Chrome: routes via OS media loudspeaker even after SpeechRecognition/getUserMedia

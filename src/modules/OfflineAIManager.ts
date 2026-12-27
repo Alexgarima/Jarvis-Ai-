@@ -246,7 +246,7 @@ export const OFFLINE_MODEL_CATALOG: OfflineModelSpec[] = [
     id: 'qwen2.5-0.5b-q4',
     name: 'Qwen2.5 0.5B Instruct (Q4_K_M GGUF)',
     engine: 'llama.cpp',
-    sizeMB: 398,
+    sizeMB: 469,
     minRamGB: 3,
     recommendedRamGB: 4,
     license: 'Apache 2.0',
@@ -257,15 +257,17 @@ export const OFFLINE_MODEL_CATALOG: OfflineModelSpec[] = [
     description:
       'Smallest practical open-source conversational LLM. Best balance for Android 12 devices with 4 GB RAM.',
     compatibilityNote:
-      'Stores weights locally in IndexedDB. Actual on-device inference requires a native llama.cpp JNI runner or local Termux llama-server at http://127.0.0.1:8080.',
+      'Saves weights locally in IndexedDB or download directly via browser. On-device inference requires a native llama.cpp runner or Termux llama-server at http://127.0.0.1:8080.',
+    defaultDownloadUrl:
+      'https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf',
     contextWindow: 1024,
     requiresNativeRunner: true,
   },
   {
     id: 'gemma-3-1b-it-q4',
-    name: 'Gemma 3 1B IT (INT4 / Q4_K_M)',
-    engine: 'mediapipe',
-    sizeMB: 720,
+    name: 'Gemma 3 1B IT (Q4_K_M GGUF)',
+    engine: 'llama.cpp',
+    sizeMB: 769,
     minRamGB: 4,
     recommendedRamGB: 6,
     license: 'Gemma Terms of Use',
@@ -276,7 +278,9 @@ export const OFFLINE_MODEL_CATALOG: OfflineModelSpec[] = [
     description:
       'Stronger multilingual Hindi/English quality. Tight memory fit on 4 GB RAM — keep context capped at 1024 tokens.',
     compatibilityNote:
-      'Requires MediaPipe LLM Inference (.task bundle) in native APK or local llama-server. May trigger Low Memory Killer on 4 GB devices under heavy multitasking.',
+      'Run via local Termux llama-server or native runner. May trigger Low Memory Killer on 4 GB devices under heavy multitasking.',
+    defaultDownloadUrl:
+      'https://huggingface.co/bartowski/google_gemma-3-1b-it-GGUF/resolve/main/google_gemma-3-1b-it-Q4_K_M.gguf',
     contextWindow: 1024,
     requiresNativeRunner: true,
   },
@@ -284,7 +288,7 @@ export const OFFLINE_MODEL_CATALOG: OfflineModelSpec[] = [
     id: 'qwen2.5-1.5b-q4',
     name: 'Qwen2.5 1.5B Instruct (Q4_K_M GGUF)',
     engine: 'llama.cpp',
-    sizeMB: 986,
+    sizeMB: 1066,
     minRamGB: 5,
     recommendedRamGB: 6,
     license: 'Apache 2.0',
@@ -296,6 +300,8 @@ export const OFFLINE_MODEL_CATALOG: OfflineModelSpec[] = [
       'Higher reasoning accuracy, but high RAM usage. Recommended for 6 GB+ RAM phones.',
     compatibilityNote:
       'Not recommended for 4 GB RAM Vivo V2065 due to OS memory pressure (~1.5–2 GB reserved by Android).',
+    defaultDownloadUrl:
+      'https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf',
     contextWindow: 1024,
     requiresNativeRunner: true,
   },
@@ -729,6 +735,15 @@ export class OfflineAIManager {
    * Real streaming download into IndexedDB ONLY when explicitly requested by user with a real HTTPS URL.
    * Never fakes progress or auto-downloads large models.
    */
+  public normalizeModelDownloadUrl(rawUrl: string): string {
+    const trimmed = String(rawUrl || '').trim();
+    // Automatically turn Hugging Face browser /blob/ links into direct binary /resolve/ links
+    if (/^https:\/\/huggingface\.co\/[^/]+\/[^/]+\/blob\//i.test(trimmed)) {
+      return trimmed.replace('/blob/', '/resolve/');
+    }
+    return trimmed;
+  }
+
   public async downloadModelWeights(
     modelId: string,
     downloadUrl: string,
@@ -738,7 +753,7 @@ export class OfflineAIManager {
     if (!spec || spec.id === 'builtin-engine') {
       return { ok: false, error: 'Built-in engine already installed hai.' };
     }
-    const cleanUrl = downloadUrl.trim();
+    const cleanUrl = this.normalizeModelDownloadUrl(downloadUrl || spec.defaultDownloadUrl || '');
     if (!/^https:\/\//i.test(cleanUrl) && !isLoopbackUrl(cleanUrl)) {
       return {
         ok: false,
@@ -747,10 +762,10 @@ export class OfflineAIManager {
     }
 
     const resources = await this.getDeviceResourceInfo();
-    if (resources.storageFreeMB !== null && resources.storageFreeMB < spec.sizeMB + 150) {
+    if (resources.storageFreeMB !== null && resources.storageFreeMB < spec.sizeMB + 100) {
       return {
         ok: false,
-        error: `Storage kam hai! Is model ke liye ~${spec.sizeMB + 150} MB free chahiye, lekin device mein sirf ~${resources.storageFreeMB} MB available hai.`,
+        error: `Storage kam hai! Is model ke liye ~${spec.sizeMB + 100} MB free chahiye, lekin device mein sirf ~${resources.storageFreeMB} MB available hai. Direct Browser Download link try kar sakte hain.`,
       };
     }
 
@@ -771,14 +786,23 @@ export class OfflineAIManager {
     this.emit();
 
     try {
-      const res = await fetch(cleanUrl, { signal: controller.signal });
+      const res = await fetch(cleanUrl, {
+        signal: controller.signal,
+        redirect: 'follow',
+      });
       if (!res.ok) {
         throw new Error(`Server returned HTTP ${res.status}.`);
+      }
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (ct.includes('text/html')) {
+        throw new Error('URL ne model file ke bajay HTML page return kiya. Direct /resolve/main/... URL use karein.');
       }
       const headerLen = Number(res.headers.get('content-length') || 0);
       const totalBytes = headerLen > 0 ? headerLen : spec.sizeMB * 1024 * 1024;
       const chunks: BlobPart[] = [];
       let downloaded = 0;
+      let lastEmitAt = 0;
+      let lastPercent = -1;
 
       if (res.body && typeof res.body.getReader === 'function') {
         const reader = res.body.getReader();
@@ -788,21 +812,31 @@ export class OfflineAIManager {
           if (value) {
             chunks.push(value);
             downloaded += value.byteLength;
-            const st: LocalModelRuntimeState = {
-              status: 'downloading',
-              progressPercent: Math.min(99, Math.round((downloaded / totalBytes) * 100)),
-              downloadedBytes: downloaded,
-              totalBytes,
-              customUrl: cleanUrl,
-            };
-            this.modelStates.set(modelId, st);
-            onProgress?.(st);
+            const pct = Math.min(99, Math.round((downloaded / totalBytes) * 100));
+            const now = Date.now();
+            if (pct !== lastPercent || now - lastEmitAt >= 180) {
+              lastPercent = pct;
+              lastEmitAt = now;
+              const st: LocalModelRuntimeState = {
+                status: 'downloading',
+                progressPercent: pct,
+                downloadedBytes: downloaded,
+                totalBytes,
+                customUrl: cleanUrl,
+              };
+              this.modelStates.set(modelId, st);
+              onProgress?.(st);
+            }
           }
         }
       } else {
         const ab = await res.arrayBuffer();
         chunks.push(ab);
         downloaded = ab.byteLength;
+      }
+
+      if (downloaded < 1024 * 100) {
+        throw new Error('Downloaded file bahut chhoti hai — valid model file nahi lagti.');
       }
 
       const blob = new Blob(chunks, { type: 'application/octet-stream' });
@@ -823,9 +857,13 @@ export class OfflineAIManager {
       return { ok: true };
     } catch (err: any) {
       const cancelled = err?.name === 'AbortError';
+      const rawMsg = String(err?.message || '');
+      const isCorsOrNet = /failed to fetch|networkerror|load failed/i.test(rawMsg);
       const errMsg = cancelled
         ? 'Download cancel kar diya gaya.'
-        : err?.message || 'Model download failed (network/CORS/storage error).';
+        : isCorsOrNet
+        ? 'In-app download block/fail hua (network ya WebView limit). Neeche "Direct Download" button se browser/phone download manager mein save karein.'
+        : rawMsg || 'Model download failed (network/CORS/storage error).';
       const errState: LocalModelRuntimeState = {
         status: cancelled ? 'not_installed' : 'error',
         progressPercent: 0,

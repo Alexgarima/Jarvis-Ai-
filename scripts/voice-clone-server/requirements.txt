@@ -1,0 +1,10 @@
+# Core HTTP server
+fastapi>=0.115.0
+uvicorn[standard]>=0.30.0
+pydantic>=2.7.0
+
+# Zero-shot neural voice cloning backend (Coqui XTTS-v2 — CPML non-commercial license)
+# Requires Python 3.9–3.11 on most platforms + ffmpeg in PATH for WebM/M4A/OGG recordings.
+coqui-tts>=0.24.0
+torch>=2.2.0
+torchaudio>=2.2.0

@@ -171,15 +171,11 @@ function loadInitialSettings(): JarvisSettings {
       }
     } catch {}
 
-    let allowOfflineVoice = parsed.allowOfflineDeviceVoiceFallback === true;
+    // Phone Voice Backup UI removed per user request — always preserve JARVIS original voice
+    const allowOfflineVoice = false;
     try {
-      const restoreKey = 'jarvis_restore_original_voice_v1';
-      if (!localStorage.getItem(restoreKey)) {
-        localStorage.setItem(restoreKey, '1');
-        if (localStorage.getItem('jarvis_phone_voice_user_pref_v1') !== 'enabled') {
-          allowOfflineVoice = false;
-        }
-      }
+      localStorage.setItem('jarvis_restore_original_voice_v1', '1');
+      localStorage.removeItem('jarvis_phone_voice_user_pref_v1');
     } catch {}
 
     return {
@@ -392,7 +388,7 @@ export default function App() {
     voiceManager.setCustomProfiles(next.customVoices || []);
     voiceManager.setVoiceProfile(next.selectedVoiceId || 'jarvis-default');
     voiceManager.setSelectedSystemVoiceURI(null);
-    voiceManager.setAllowOfflineDeviceFallback(Boolean(next.allowOfflineDeviceVoiceFallback));
+    voiceManager.setAllowOfflineDeviceFallback(false);
     voiceManager.setVoiceStyle(next.voiceStyle || 'normal');
     voiceManager.updateVoiceParameters({
       pitch: next.voicePitch,
@@ -2371,7 +2367,7 @@ export default function App() {
           </button>
         )}
 
-        {/* Actionable Notice Banner (with direct Server Setup & Phone Voice opt-in when relevant) */}
+        {/* Actionable Notice Banner (with direct Retry Voice & Server Setup when relevant) */}
         {statusNotice && (
           <div
             className={`px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs border-b animate-fade-in backdrop-blur-md ${
@@ -2382,36 +2378,23 @@ export default function App() {
           >
             <span className="flex-1 min-w-[180px] font-medium leading-snug">{statusNotice}</span>
             <div className="flex items-center gap-1.5 shrink-0">
-              {/AI Server|Remote AI Backend|Server URL|Authentication|Neural Voice|Auth Gate|auth-gate|404|unreachable|GEMINI_API_KEY|quota|rate limit|credits|billing|AI service/i.test(
+              {/AI Server|Remote AI Backend|Server URL|Authentication|Neural Voice|auto-play|Auth Gate|auth-gate|404|unreachable|GEMINI_API_KEY|quota|rate limit|credits|billing|AI service/i.test(
                 statusNotice
               ) && (
                 <>
-                  {!settings.allowOfflineDeviceVoiceFallback && (
+                  {voiceFullSpeakText && (
                     <button
                       type="button"
                       onClick={() => {
                         soundEffects.play('confirm');
-                        try {
-                          localStorage.setItem('jarvis_phone_voice_user_pref_v1', 'enabled');
-                        } catch {}
+                        voiceManager.resetNeuralTtsState();
                         voiceManager.unlockAudio();
-                        applySettings({
-                          ...settingsRef.current,
-                          allowOfflineDeviceVoiceFallback: true,
-                          autoSpeakEnabled: true,
-                          interactionMode:
-                            settingsRef.current.interactionMode === 'text_only'
-                              ? 'text_and_voice'
-                              : settingsRef.current.interactionMode || 'text_and_voice',
-                        });
                         setStatusNotice(null);
-                        void voiceManager.speak(
-                          'Phone Voice Backup ON ho gaya hai. Ab har jawab automatic bolkar sunaya jayega.'
-                        );
+                        void voiceManager.speak(voiceFullSpeakText);
                       }}
                       className="min-h-[28px] px-2.5 rounded-lg liquid-send-btn text-white font-medium cursor-pointer"
                     >
-                      Use Phone Voice
+                      Retry Voice
                     </button>
                   )}
                   <button

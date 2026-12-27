@@ -14,6 +14,9 @@ import {
   Globe,
   Sparkles,
   Info,
+  Download,
+  Copy,
+  HardDrive,
 } from 'lucide-react';
 import {
   ClonedVoiceData,
@@ -23,6 +26,9 @@ import {
 } from '../types/jarvis';
 import {
   detectSpeechLanguage,
+  LOCAL_CLONE_SERVER_URL,
+  OFFLINE_CLONE_PACK_PHRASES,
+  pickBestReferenceSample,
   RECORDING_GUIDANCE_TIPS,
   SAMPLE_SCRIPTS,
   VOICE_CLONING_ENGINE_CATALOG,
@@ -68,7 +74,21 @@ export const CustomVoiceStudioModal: React.FC<CustomVoiceStudioModalProps> = ({
   const [rate, setRate] = useState<number>(settings.clonedVoice?.calibratedRate ?? 1.0);
   const [activeTab, setActiveTab] = useState<'studio' | 'engines' | 'voices'>('studio');
   const [confirmWipe, setConfirmWipe] = useState(false);
+  const [packStats, setPackStats] = useState<{ count: number; packCount: number; totalBytes: number }>({
+    count: 0,
+    packCount: 0,
+    totalBytes: 0,
+  });
+  const [downloadingPack, setDownloadingPack] = useState(false);
+  const [packProgress, setPackProgress] = useState<{ done: number; total: number; phrase: string } | null>(null);
+  const [copiedCmd, setCopiedCmd] = useState(false);
+  const packAbortRef = useRef<AbortController | null>(null);
   const timerRef = useRef<number | null>(null);
+
+  const refreshPackStats = async () => {
+    const stats = await voiceCloneManager.getOfflineClonePackStats();
+    setPackStats(stats);
+  };
 
   useEffect(() => {
     if (!isOpen) return;
@@ -79,8 +99,13 @@ export const CustomVoiceStudioModal: React.FC<CustomVoiceStudioModalProps> = ({
     setPitch(settings.clonedVoice?.calibratedPitch ?? 1.0);
     setRate(settings.clonedVoice?.calibratedRate ?? 1.0);
     void voiceCloneManager.listSamples().then(setSamples);
+    void refreshPackStats();
     return () => {
       if (timerRef.current !== null) window.clearInterval(timerRef.current);
+      if (packAbortRef.current) {
+        packAbortRef.current.abort();
+        packAbortRef.current = null;
+      }
       voiceCloneManager.stopAudio();
     };
   }, [isOpen, settings.clonedVoice]);
@@ -88,6 +113,7 @@ export const CustomVoiceStudioModal: React.FC<CustomVoiceStudioModalProps> = ({
   if (!isOpen) return null;
 
   const detectedLang = detectSpeechLanguage(previewText);
+  const bestSample = pickBestReferenceSample(samples);
 
   const handleToggleConsent = (checked: boolean) => {
     setConsentChecked(checked);
@@ -232,33 +258,42 @@ export const CustomVoiceStudioModal: React.FC<CustomVoiceStudioModalProps> = ({
       setErrorMsg('Custom voice profile save karne se pehle consent confirmation zaroori hai.');
       return;
     }
-    const latest = samples[0];
-    if (!latest) {
+    const chosen = pickBestReferenceSample(samples) || samples[0];
+    if (!chosen) {
       setErrorMsg('Pehle kam se kam 1 voice sample record ya import karein.');
       return;
     }
-    if (engineType === 'neural_clone_server' && !serverUrl.trim()) {
-      setErrorMsg('Neural Clone Server mode ke liye valid server URL daalein, ya Acoustic Calibration fallback select karein.');
-      return;
+    if (engineType === 'neural_clone_server') {
+      const check = voiceCloneManager.setCloneServerUrl(serverUrl);
+      if (!serverUrl.trim()) {
+        setErrorMsg('Neural Clone Server mode ke liye valid server URL daalein (e.g. http://127.0.0.1:8020), ya Acoustic Calibration fallback select karein.');
+        return;
+      }
+      if (!check.ok) {
+        setErrorMsg(check.error || 'Valid cloning server URL daalein.');
+        return;
+      }
     }
     voiceCloneManager.setEnginePreference(engineType);
     voiceCloneManager.setLanguagePreference(langPref);
-    if (serverUrl.trim()) voiceCloneManager.setCloneServerUrl(serverUrl);
+    if (serverUrl.trim() && engineType !== 'neural_clone_server') {
+      voiceCloneManager.setCloneServerUrl(serverUrl);
+    }
 
     const newData: ClonedVoiceData = {
       calibratedPitch: pitch,
       calibratedRate: rate,
       recordedAt: Date.now(),
-      pitchHz: latest.pitchHz,
-      sampleDurationSec: latest.durationSec,
-      isRealMic: latest.source === 'microphone',
+      pitchHz: chosen.pitchHz,
+      sampleDurationSec: chosen.durationSec,
+      isRealMic: chosen.source === 'microphone',
       engineType,
       consentConfirmed: true,
       consentConfirmedAt: voiceCloneManager.getConsentState().confirmedAt || Date.now(),
-      sampleId: latest.id,
+      sampleId: chosen.id,
       sampleCount: samples.length,
       languagePreference: langPref,
-      cloneServerUrl: engineType === 'neural_clone_server' ? serverUrl.trim() : undefined,
+      cloneServerUrl: engineType === 'neural_clone_server' ? serverUrl.trim().replace(/\/+$/, '') : undefined,
       profileName: settings.userName || 'My Voice',
     };
 
@@ -289,21 +324,79 @@ export const CustomVoiceStudioModal: React.FC<CustomVoiceStudioModalProps> = ({
     });
   };
 
+  const handleCopyServerCmd = async () => {
+    const cmd = 'cd scripts/voice-clone-server && COQUI_TOS_AGREED=1 python server.py';
+    try {
+      await navigator.clipboard.writeText(cmd);
+      setCopiedCmd(true);
+      window.setTimeout(() => setCopiedCmd(false), 2000);
+      setNoticeMsg('Server run command copy ho gaya. PC/local terminal mein chalayein (http://127.0.0.1:8020).');
+    } catch {
+      setNoticeMsg(`Command: ${cmd}`);
+    }
+  };
+
+  const handleDownloadOfflinePack = async () => {
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    const abortCtrl = new AbortController();
+    packAbortRef.current = abortCtrl;
+    setDownloadingPack(true);
+    setPackProgress({ done: 0, total: OFFLINE_CLONE_PACK_PHRASES.length, phrase: 'Connecting to clone server...' });
+    try {
+      const res = await voiceCloneManager.downloadOfflineClonePack({
+        serverUrlOverride: serverUrl.trim() || voiceCloneManager.getCloneServerUrl(),
+        speed: rate,
+        signal: abortCtrl.signal,
+        onProgress: (done, total, currentPhrase) => {
+          setPackProgress({ done, total, phrase: currentPhrase });
+        },
+      });
+      await refreshPackStats();
+      if (res.ok) {
+        soundEffects.play('confirm');
+        setNoticeMsg(
+          `Offline Cloned Voice Pack ready! ${res.downloaded}/${OFFLINE_CLONE_PACK_PHRASES.length} clips aapki real cloned voice mein device par save ho gaye${res.failed > 0 ? ` (${res.failed} failed)` : ''}.`
+        );
+      } else {
+        setErrorMsg(res.error || 'Offline clone pack download nahi ho saka.');
+      }
+    } finally {
+      setDownloadingPack(false);
+      setPackProgress(null);
+      packAbortRef.current = null;
+    }
+  };
+
+  const handleClearOfflinePack = async () => {
+    soundEffects.play('click');
+    await voiceCloneManager.clearOfflineCloneCache();
+    await refreshPackStats();
+    setNoticeMsg('Cached offline cloned voice clips delete ho gaye (aapke original voice samples safe hain).');
+  };
+
   const handlePreviewVoice = async () => {
     setErrorMsg(null);
     setNoticeMsg(null);
     setIsTestingVoice(true);
     try {
-      if (engineType === 'neural_clone_server' && serverUrl.trim() && consentChecked && samples.length > 0) {
+      if (engineType === 'neural_clone_server' && consentChecked && samples.length > 0) {
         const res = await voiceCloneManager.synthesizeWithCloneServer({
           text: previewText,
           language: langPref,
           speed: rate,
+          serverUrlOverride: serverUrl.trim() || voiceCloneManager.getCloneServerUrl(),
+          useOfflineCache: true,
         });
         if (res.ok && res.audioBase64) {
           const url = `data:${res.mimeType || 'audio/wav'};base64,${res.audioBase64}`;
           voiceCloneManager.playAudio(url, () => setIsTestingVoice(false));
-          setNoticeMsg(`Playing genuine cloned output from ${res.engineName} (lang: ${detectedLang}).`);
+          await refreshPackStats();
+          setNoticeMsg(
+            res.fromCache
+              ? `Playing real cloned voice from Offline Cache (${res.engineName}).`
+              : `Playing genuine cloned output from ${res.engineName} (lang: ${detectedLang}) — auto-cached for offline replay!`
+          );
           return;
         }
         setErrorMsg(`Clone server unavailable (${res.error}). Fallback local TTS se preview nahi kiya gaya taaki fake cloning na lage.`);
@@ -322,6 +415,7 @@ export const CustomVoiceStudioModal: React.FC<CustomVoiceStudioModalProps> = ({
     soundEffects.play('click');
     await voiceCloneManager.clearAllSamplesAndConsent();
     setSamples([]);
+    setPackStats({ count: 0, packCount: 0, totalBytes: 0 });
     setConsentChecked(false);
     setConfirmWipe(false);
     const others = (settings.customVoices || []).filter((v) => v.id !== 'cloned-user-voice');
@@ -332,7 +426,7 @@ export const CustomVoiceStudioModal: React.FC<CustomVoiceStudioModalProps> = ({
       selectedVoiceId: settings.selectedVoiceId === 'cloned-user-voice' ? 'jarvis-default' : settings.selectedVoiceId,
       customVoices: others,
     });
-    setNoticeMsg('All voice recordings, consent records, and custom voice profile permanently deleted.');
+    setNoticeMsg('All voice recordings, offline cached clips, consent records, and custom voice profile permanently deleted.');
   };
 
   const borderSubtle = isDark ? 'border-sky-400/16' : 'border-blue-100';
@@ -545,7 +639,14 @@ export const CustomVoiceStudioModal: React.FC<CustomVoiceStudioModalProps> = ({
                       >
                         <div className="flex items-center justify-between gap-2">
                           <div className="min-w-0">
-                            <span className="text-xs font-medium block truncate">{s.label}</span>
+                            <span className="text-xs font-medium flex items-center gap-1.5 truncate">
+                              <span className="truncate">{s.label}</span>
+                              {bestSample?.id === s.id && (
+                                <span className="text-[9px] px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/35 text-cyan-300 shrink-0">
+                                  Best Ref
+                                </span>
+                              )}
+                            </span>
                             <span className={`text-[10px] ${textMuted}`}>
                               {s.durationSec}s · {s.pitchHz} Hz · {Math.max(1, Math.round(s.sizeBytes / 1024))} KB · {s.source === 'microphone' ? 'Mic' : 'Imported'}
                             </span>
@@ -619,13 +720,13 @@ export const CustomVoiceStudioModal: React.FC<CustomVoiceStudioModalProps> = ({
                 </div>
 
                 {engineType === 'neural_clone_server' && (
-                  <div className="space-y-2 pt-1">
+                  <div className="space-y-2.5 pt-1">
                     <div className="flex gap-2">
                       <input
                         type="url"
                         value={serverUrl}
                         onChange={(e) => setServerUrl(e.target.value)}
-                        placeholder="https://your-clone-server.example/ (POST /synthesize)"
+                        placeholder="http://127.0.0.1:8020 ya https://your-clone-server.example"
                         className={`flex-1 min-h-[38px] px-3 rounded-xl border text-xs outline-none ${
                           isDark ? 'bg-[#071126] border-sky-400/20 text-slate-100' : 'bg-white border-blue-200 text-slate-900'
                         }`}
@@ -640,11 +741,95 @@ export const CustomVoiceStudioModal: React.FC<CustomVoiceStudioModalProps> = ({
                         {probingServer ? '...' : 'Test'}
                       </button>
                     </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setServerUrl(LOCAL_CLONE_SERVER_URL);
+                          voiceCloneManager.setCloneServerUrl(LOCAL_CLONE_SERVER_URL);
+                          setServerStatus(null);
+                        }}
+                        className={`min-h-[30px] px-2.5 rounded-lg border text-[10px] font-medium cursor-pointer ${borderSubtle} hover:bg-sky-400/10 text-sky-300`}
+                      >
+                        Use Offline Local (127.0.0.1:8020)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyServerCmd()}
+                        className={`min-h-[30px] px-2.5 rounded-lg border text-[10px] font-medium flex items-center gap-1 cursor-pointer ${borderSubtle} hover:bg-sky-400/10 ${textMuted}`}
+                      >
+                        <Copy className="w-3 h-3" />
+                        <span>{copiedCmd ? 'Copied!' : 'Copy Server Command'}</span>
+                      </button>
+                    </div>
+                    <p className={`text-[10px] leading-relaxed ${textMuted}`}>
+                      Local companion script included: <code>scripts/voice-clone-server/server.py</code> (Coqui XTTS-v2, CPML). Public server <code>https://</code> aur local/LAN <code>http://127.0.0.1</code> / <code>192.168.x.x</code> allowed hain.
+                    </p>
                     {serverStatus && (
                       <p className={`text-[11px] ${serverStatus.ok ? 'text-cyan-400' : 'text-amber-300'}`}>
                         {serverStatus.message}
                       </p>
                     )}
+
+                    {/* Offline Cloned Voice Pack */}
+                    <div className={`p-3 rounded-xl border space-y-2 ${isDark ? 'bg-[#071126]/90 border-sky-400/16' : 'bg-white border-blue-100'}`}>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold flex items-center gap-1.5">
+                          <HardDrive className="w-3.5 h-3.5 text-cyan-400" />
+                          Offline Cloned Voice Pack
+                        </span>
+                        <span className="text-[10px] text-cyan-300 tabular-nums">
+                          {packStats.packCount}/{OFFLINE_CLONE_PACK_PHRASES.length} pack · {packStats.count} cached ({Math.max(0, Math.round(packStats.totalBytes / 1024))} KB)
+                        </span>
+                      </div>
+                      <p className={`text-[10px] leading-relaxed ${textMuted}`}>
+                        Apne connected clone server se core Hindi/Hinglish/English replies apni <strong>real cloned voice</strong> mein device par save karein — download ke baad yeh bina internet &amp; bina server ke 100% offline bajte hain. Har naya sentence jo aap sunte hain woh bhi auto-cache hota hai.
+                      </p>
+                      {downloadingPack && packProgress && (
+                        <div className="space-y-1">
+                          <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                            <div
+                              className="h-full bg-gradient-to-r from-sky-500 to-cyan-300 transition-all"
+                              style={{
+                                width: `${Math.round((packProgress.done / Math.max(1, packProgress.total)) * 100)}%`,
+                              }}
+                            />
+                          </div>
+                          <p className="text-[10px] text-cyan-300 truncate">
+                            {packProgress.done}/{packProgress.total}: {packProgress.phrase}
+                          </p>
+                        </div>
+                      )}
+                      <div className="flex flex-wrap gap-2">
+                        {!downloadingPack ? (
+                          <button
+                            type="button"
+                            onClick={() => void handleDownloadOfflinePack()}
+                            className="min-h-[34px] px-3 rounded-lg bg-sky-500/20 border border-sky-400/35 text-sky-200 text-[11px] font-medium flex items-center gap-1.5 cursor-pointer hover:bg-sky-500/30"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>Download Offline Voice Pack</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => packAbortRef.current?.abort()}
+                            className="min-h-[34px] px-3 rounded-lg bg-rose-500/20 border border-rose-400/35 text-rose-200 text-[11px] font-medium cursor-pointer"
+                          >
+                            Cancel Download
+                          </button>
+                        )}
+                        {packStats.count > 0 && !downloadingPack && (
+                          <button
+                            type="button"
+                            onClick={() => void handleClearOfflinePack()}
+                            className={`min-h-[34px] px-3 rounded-lg border text-[11px] cursor-pointer ${borderSubtle} text-slate-300 hover:bg-rose-500/10`}
+                          >
+                            Clear Cached Clips
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   </div>
                 )}
 

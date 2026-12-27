@@ -4144,12 +4144,13 @@ test('Auth-Gate Neural TTS cooldown prevents repeated automatic-speak blocks and
     voiceManager.resetNeuralTtsState();
     assert.equal((voiceManager as any).neuralTtsUnavailableUntil, 0);
 
-    // 6. Verify 1-tap UI recovery switches exist in App.tsx and SettingsModal.tsx
+    // 6. Verify Phone Voice UI controls are removed per user request and Retry Voice is available
     const appSrc = fs.readFileSync(path.join(process.cwd(), 'src/App.tsx'), 'utf8');
     const settingsSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/SettingsModal.tsx'), 'utf8');
-    assert.ok(appSrc.includes('Use Phone Voice'));
-    assert.ok(settingsSrc.includes('Phone / Offline Voice Backup'));
-    assert.ok(settingsSrc.includes('Enable Phone Voice'));
+    assert.equal(appSrc.includes('Use Phone Voice'), false);
+    assert.ok(appSrc.includes('Retry Voice'));
+    assert.equal(settingsSrc.includes('Phone / Offline Voice Backup'), false);
+    assert.equal(settingsSrc.includes('Enable Phone Voice'), false);
   } finally {
     voiceManager.stop();
     voiceManager.setAllowOfflineDeviceFallback(prevAllowOffline);

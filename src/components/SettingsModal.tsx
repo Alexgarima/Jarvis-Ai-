@@ -2371,38 +2371,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         </div>
                       )}
                     </div>
-
-                    {/* Opt-in Phone / Offline Voice Backup when Neural Server is Auth Blocked or Offline */}
-                    <div className={`border-t pt-4 flex items-center justify-between gap-3 ${borderSubtle}`}>
-                      <div>
-                        <div className={`text-xs font-semibold ${textPrimary}`}>
-                          Phone / Offline Voice Backup
-                        </div>
-                        <p className={`text-[11px] mt-0.5 leading-relaxed ${textMuted}`}>
-                          Default OFF rehta hai taaki online Neural Voice hi chale. Agar Remote Server Auth Blocked (302) ya offline ho, to isko ON karne par phone ki native voice se automatic bolna shuru ho jayega.
-                        </p>
-                      </div>
-                      {renderSwitch(
-                        Boolean(settings.allowOfflineDeviceVoiceFallback),
-                        () => {
-                          const nextVal = !settings.allowOfflineDeviceVoiceFallback;
-                          soundEffects.play('confirm');
-                          try {
-                            localStorage.setItem(
-                              'jarvis_phone_voice_user_pref_v1',
-                              nextVal ? 'enabled' : 'disabled'
-                            );
-                          } catch {}
-                          voiceManager.unlockAudio();
-                          voiceManager.setAllowOfflineDeviceFallback(nextVal);
-                          onUpdateSettings({
-                            ...settings,
-                            allowOfflineDeviceVoiceFallback: nextVal,
-                          });
-                        },
-                        'Toggle Phone Voice Backup'
-                      )}
-                    </div>
                   </div>
                 )}
 
@@ -3159,7 +3127,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             isNativeWebViewContext() &&
                             !hasCustomApiOriginOverride() &&
                             (serverProbe.errorType === 'auth' || serverProbe.errorType === 'not_found')
-                          ? 'Bina website link ke Local Commands, Photo Studio, Open-Meteo Weather, Wikipedia aur Phone Voice active hain. Optional Cloud AI Server ke liye neeche apna public HTTPS URL daal sakte hain.'
+                          ? 'Bina website link ke Local Commands, Photo Studio, Open-Meteo Weather aur Wikipedia active hain. Online Neural Voice aur Gemini AI ke liye neeche apna public HTTPS server URL daalein.'
                           : serverProbe
                           ? serverProbe.reason
                           : 'Remote server connection verify karein.'}
@@ -3289,45 +3257,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       Reset Default
                     </button>
                   </div>
-                  {serverProbe && !serverProbe.ok && !settings.allowOfflineDeviceVoiceFallback && (
+                  {serverProbe && !serverProbe.ok && (
                     <div
-                      className={`rounded-xl border p-3 flex items-center justify-between gap-3 ${
+                      className={`rounded-xl border p-3 text-[11px] leading-relaxed ${
                         isDark
                           ? 'border-amber-500/30 bg-amber-500/10 text-amber-200'
                           : 'border-amber-300 bg-amber-50 text-amber-900'
                       }`}
                     >
-                      <div className="text-[11px] leading-relaxed">
-                        Server {serverProbe.errorType === 'auth' ? 'Auth Blocked' : 'unreachable'} hai, isliye Neural Voice abhi play nahi ho paa rahi. Automatic bolne ke liye Phone Voice Backup ON karein:
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          soundEffects.play('confirm');
-                          try {
-                            localStorage.setItem('jarvis_phone_voice_user_pref_v1', 'enabled');
-                          } catch {}
-                          voiceManager.unlockAudio();
-                          voiceManager.setAllowOfflineDeviceFallback(true);
-                          onUpdateSettings({
-                            ...settings,
-                            allowOfflineDeviceVoiceFallback: true,
-                            autoSpeakEnabled: true,
-                            interactionMode:
-                              settings.interactionMode === 'text_only'
-                                ? 'text_and_voice'
-                                : settings.interactionMode || 'text_and_voice',
-                          });
-                          void voiceManager.speak('Phone Voice Backup ON ho gaya hai.');
-                        }}
-                        className="shrink-0 min-h-[34px] px-3 rounded-lg bg-blue-600 text-white text-xs font-medium cursor-pointer"
-                      >
-                        Enable Phone Voice
-                      </button>
+                      Server {serverProbe.errorType === 'auth' ? 'Auth Blocked' : 'unreachable'} hai, isliye online Neural Voice abhi connect nahi ho paa rahi. JARVIS ki original voice use karne ke liye neeche valid public HTTPS URL save karein.
                     </div>
                   )}
                   <p className={`text-[11px] leading-relaxed ${textMuted}`}>
-                    Note: AI Studio ki default <code className="font-mono">ais-pre-...</code> URL browser cookie auth-gate ke peeche rehti hai (<code className="font-mono">HTTP 302 Auth Blocked</code>), isliye installed APK uspar direct connect nahi kar sakti. Full online Gemini AI + Neural Voice ke liye <code className="font-mono">server.ts</code> ko public Cloud Run / Render / Railway / Cloudflare Tunnel HTTPS URL par host karke yahan save karein — ya offline/local commands ke saath automatic bolne ke liye upar <strong>Phone Voice Backup</strong> ON karein.
+                    Note: AI Studio ki default <code className="font-mono">ais-pre-...</code> URL browser cookie auth-gate ke peeche rehti hai (<code className="font-mono">HTTP 302 Auth Blocked</code>), isliye installed APK uspar direct connect nahi kar sakti. Full online Gemini AI + original Neural Voice ke liye <code className="font-mono">server.ts</code> ko public Cloud Run / Render / Railway / Cloudflare Tunnel HTTPS URL par host karke yahan save karein.
                   </p>
                 </div>
               </div>
